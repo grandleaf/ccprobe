@@ -113,7 +113,7 @@ class DetailTests(Base):
                    tool_use(self.now - 20.5, "m1", "SendMessage", {"to": "main", "summary": "plan", "message": "the whole plan"}))
         c, tr = Collector(), self.tr()
         c.trs[self.path] = tr
-        c.where[("s1", "a1")] = (self.path, "/repo")
+        c.where[("s1", "a1")] = (self.path, "/repo", self.path, None)
         t = tr.messages[0]["t"]
         self.assertEqual(c.message("s1", f"a1>lead@{t:.3f}")["text"], "the whole plan")
         self.assertEqual(c.message("s1", "lead>a1@spawn")["text"], "You are crit7.")      # a spawn's: the brief it got

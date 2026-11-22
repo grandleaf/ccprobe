@@ -29,7 +29,14 @@ some are P1 later, §13.)
   **never** read. Two processes can share a `sessionId`: one conversation resumed in another folder (`claude --resume
   <id>`), then continued in its own (`claude --continue`); both write its one transcript. The model's session `id` is
   unique (`_unique_ids`): the first started keeps the conversation's id, a later one is `<id>@<pid>` (the user,
-  2026-11-19: two rail cards lit at once).
+  2026-11-19: two rail cards lit at once). Sharers in different folders are told apart by folder (`_split_shared`,
+  `agents.Split`; the user, 2026-11-22: a second project's card showed the first's agents and replies): every entry
+  records the folder it was written in (`cwd`), and the two processes' entries never link to each other, so each
+  reads only the entries written at or under its own folder (one with no folder, a model call or a title, goes with
+  the entry before it). The lead's state, its steps and its agents follow: an agent belongs where its first entry was
+  written. A sharer that exits still owns its entries: the homes seen stay while any process on the file is
+  registered (`Collector.sharers`). The token counts still take the whole file. A worker queue's per-session file is the process's own:
+  `<id>@<pid>.json` (queue.py's name for a later process), else `<id>.json` unless another live process holds it.
 - tmux: `list-panes -a` gives `pane_pid`. The Claude process's **ppid is `pane_pid`** (verified for all 3 panes).
   `pane_title` is `✳ <title>` whether busy or idle, so it is not a state signal.
 - Transcripts live at `~/.claude/projects/<cwd with / and . → ->/<sessionId>.jsonl`, and the agents at
@@ -171,6 +178,9 @@ Kept per transcript (main or agent), updated from new entries only:
 **The lead** (the main transcript): `dead` if the pid is dead; registry `idle` → `waiting_user` ("waiting for you");
 `shell` is no state of its own: the transcript decides, so an ended turn reads `idle`, and the rail's dot is idle's
 amber (the user, 2026-11-19: a cyan dot for an idle session); `busy` → `running` (pending tool) or `thinking`.
+An idle lead whose agents are still at work (running, thinking, polling, stuck, waiting on their own job or for the
+window: `AT_WORK`) is not idle on the rail: its dot is a green ring, its line "1 agent at work", and it
+sorts with the busy sessions (the user, 2026-11-22: an HP task waiting on its own background job under an amber dot).
 
 ### 5.6 Context gauge
 `ctx_max` = 1 000 000 by default (the Opus 5.5 / Fable sessions here run 1M windows; one compaction shows `preTokens`
@@ -516,7 +526,7 @@ The selected node gets a dashed outer hex. Nodes are focusable (`tabindex=0`, wi
     the transcripts never saw does not count from the day before. The words after them would widen a pill, so they go before the
     second pill, outside it: `to review` an eye, `waits for the window` a window, `small fix owed` a hammer (the words
     for screen readers and in the tip), any other word as muted text. A done row still to review has its edge bar breathe
-    slowly (`.wrow.fin.review`, 2.6 s; still with reduced motion) until the lead reviews it (the user, 2026-11-21). A parked row's word ("parked 20:44") leaves the
+    slowly (`.wrow.fin.review`: 5 s a breath on a sine-like ease, its phase kept across redraws by `syncBreath`; still with reduced motion) until the lead reviews it (the user, 2026-11-21). A parked row's word ("parked 20:44") leaves the
     first pill: its amber hourglass says it, the tip keeps it. A status with no time (queued, held, not filed) keeps its one pill, up to
     two lines of 20 characters, breaking only between its parts. `rowStatus` gives the two lines (`two`) beside its
     one-line `html`, which the Agent tab and the notes reader keep using. With the setting off: one line, one pill.

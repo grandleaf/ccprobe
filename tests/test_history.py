@@ -49,7 +49,8 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual([r["n"] for r in w["groups"]["AG"]], [4])       # an open row stays in its table
 
     def test_reopen_puts_a_row_back(self):
-        run = lambda *a: subprocess.run(["python3", wts.QUEUE_PY, "--root", self.root, *a], capture_output=True, text=True).stdout
+        run = lambda *a: subprocess.run(["python3", wts.QUEUE_PY, "--root", self.root, *a], capture_output=True, text=True,
+                                        env=wts.ONLOOKER).stdout   # from a terminal: not as this Claude session
         self.assertIn("reopened", run("reopen", "3"))
         wts._proc_cache.clear()
         self.assertEqual([x["n"] for x in wts.history(self.root)], [5, 1, 2])

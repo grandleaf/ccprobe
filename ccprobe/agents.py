@@ -137,10 +137,50 @@ def read_brief(path):
     return None, ""
 
 
-class Transcript:
-    """One transcript (a session's main one, or an agent's), reduced incrementally."""
+class Split:
+    """One process's share of a transcript that several Claude processes on one conversation write, each in its own
+    folder (`claude --resume <id>` in one folder, then `claude --continue` in the folder where the conversation began,
+    whose newest it is: both append to the one file; the user, 2026-11-22: "tell them apart by directory"). An entry
+    records the folder it was written in (`cwd`): it is the process's whose home is the nearest at or above it. One
+    outside every home goes with its parent (`parentUuid`); one with no folder (a model call, a title) with the entry
+    before it. Called once per entry, in file order: each reader keeps its own."""
 
-    def __init__(self, path, backfill, since=None, max_backfill=None):
+    def __init__(self, home, homes):
+        self.home = home.rstrip("/") or "/"
+        self.homes = sorted({h.rstrip("/") or "/" for h in homes} | {self.home}, key=len, reverse=True)
+        self.last = True
+        self.uuids = collections.OrderedDict()   # uuid -> mine, the newest few thousand
+
+    def owner(self, cwd):
+        """The home nearest at or above `cwd`, or None."""
+        for h in self.homes:
+            if cwd == h or cwd.startswith(h if h.endswith("/") else h + "/"):
+                return h
+        return None
+
+    def __call__(self, d):
+        cwd = d.get("cwd")
+        own = self.owner(cwd) if isinstance(cwd, str) and cwd else None
+        if own is not None:
+            mine = own == self.home
+        elif cwd and d.get("parentUuid") in self.uuids:
+            mine = self.uuids[d["parentUuid"]]
+        else:
+            mine = self.last
+        self.last = mine
+        if d.get("uuid"):
+            self.uuids[d["uuid"]] = mine
+            if len(self.uuids) > 5000:
+                self.uuids.popitem(last=False)
+        return mine
+
+
+class Transcript:
+    """One transcript (a session's main one, or an agent's), reduced incrementally. `keep` (a Split): only the entries
+    one process wrote, when several write the file."""
+
+    def __init__(self, path, backfill, since=None, max_backfill=None, keep=None):
+        self.keep = keep
         self.tail = Tailer(path, backfill, since=since, max_backfill=max_backfill)
         self.pending = {}                      # tool_use_id -> {name, arg, cmd, t, timeout}
         self.handbacks = set()                 # tool_use ids of SubagentHandback calls (their results are not news)
@@ -188,6 +228,8 @@ class Transcript:
         entries = self.tail.read()
         for d in entries:
             try:
+                if self.keep is not None and not self.keep(d):
+                    continue
                 self.apply(d)
             except Exception:              # one odd entry must never stop the tick
                 self.unknown["apply-error"] += 1
@@ -680,8 +722,9 @@ STEP_NEEDLES = (b'"tool_use"', b'"tool_result"', b'"type":"text"')
 class StepLog:
     """One transcript's steps, oldest first: each tool call ({t, tool, arg, d, cmd, err}) and each thing it said ("said")."""
 
-    def __init__(self, path):
+    def __init__(self, path, keep=None):
         self.path = path
+        self.keep = keep                         # a Split: only one process's entries (see Transcript)
         self.ino = None
         self.offset = 0
         self.partial = b""
@@ -700,7 +743,7 @@ class StepLog:
         skip = False
         if self.ino != st.st_ino or st.st_size < self.offset:      # first sight, replaced or truncated
             lock = self.lock
-            self.__init__(self.path)
+            self.__init__(self.path, self.keep and Split(self.keep.home, self.keep.homes))
             self.lock = lock                     # held by this read's caller
             self.ino = st.st_ino
             self.offset = max(0, st.st_size - STEPS_BACK)
@@ -722,7 +765,9 @@ class StepLog:
             if len(line) > STEP_LINE_MAX or line.startswith(SKIP_PREFIXES) or not any(k in line for k in STEP_NEEDLES):
                 continue
             try:
-                self._entry(json.loads(line))
+                d = json.loads(line)
+                if self.keep is None or self.keep(d):
+                    self._entry(d)
             except (ValueError, AttributeError, TypeError):
                 continue
         if len(self.steps) > STEPS_MAX:

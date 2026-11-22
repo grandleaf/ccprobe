@@ -27,7 +27,8 @@ for s in m["sessions"]:
         continue
     if w.get("error"):
         print("   WTS error:", w["error"]); fails += 1; continue
-    out = subprocess.run(["python3", wts.QUEUE_PY, "--root", w["root"], "wts"], capture_output=True, text=True).stdout
+    out = subprocess.run(["python3", wts.QUEUE_PY, "--root", w["root"], "wts"], capture_output=True, text=True,
+                         env=wts.ONLOOKER).stdout   # as ccprobe runs it: an onlooker, not this Claude session
     want, grp = {}, None
     for line in out.splitlines():
         g = re.match(r"^\*\*(HP|MP|LP)\*\*", line)

@@ -168,6 +168,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .sess .b.alert { color: #fff; background: var(--red); border-color: var(--red); }
 .st { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--slate); }
 .st.busy { background: var(--green); } .st.idle { background: var(--amber); } .st.dead { background: var(--red); } .st.shell { background: var(--cyan); } .st.waiting { background: var(--rose); }
+.st.idle.bg { background: transparent; box-shadow: inset 0 0 0 2px var(--green); }   /* the lead idle, its agents at work */
 
 /* stage */
 .stage { position: relative; min-width: 0; min-height: 0; overflow: hidden;
@@ -376,8 +377,10 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
 /* done rows: the same bar in the pill's violet (the user, 2026-11-18: "should also put a purple color bar (same color as
    the two capsule) to indicate they have been done?"; then, of a half-strength one, "the color looks a little of dull") */
 .wrow.fin { box-shadow: inset 3px 0 0 var(--c); }
-.wrow.fin.review { animation: revbar 2.6s ease-in-out infinite; }   /* done, waiting for the lead's review: the bar breathes */
-@keyframes revbar { 50% { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--c) 18%, transparent); } }
+/* done, waiting for the lead's review: the bar breathes, out 2.5 s and in 2.5 s (a breath: BREATH_S in app.js), each
+   way on a sine-like ease, so it never turns suddenly */
+.wrow.fin.review { animation: revbar 2.5s cubic-bezier(.37, 0, .63, 1) infinite alternate; }
+@keyframes revbar { from { box-shadow: inset 3px 0 0 var(--c); } to { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--c) 28%, transparent); } }
 :root[data-motion="reduced"] .wrow.fin.review { animation: none; }
 @media (prefers-reduced-motion: reduce) { .wrow.fin.review { animation: none; } }
 /* ⚙ Two-line WTS rows (on by default; the user, 2026-11-15: "the wTS's dsiplay can make two rows for one item. now it is

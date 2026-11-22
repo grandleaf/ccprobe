@@ -20,6 +20,7 @@ BACK_STEP = 4 * 1024 * 1024
 RE_RESULT_ID = re.compile(rb'"tool_use_id":"(toolu_[A-Za-z0-9_]+)"')
 RE_TS = re.compile(rb'"timestamp":"([0-9T:.\-Z]+)"')
 RE_SIDE = re.compile(rb'"type":"(user|assistant)"')
+RE_CWD = re.compile(rb'"cwd":"((?:[^"\\]|\\.){1,4096})"')   # the top-level one comes after the message: the last match
 
 
 class Tailer:
@@ -111,9 +112,19 @@ class Tailer:
             self.stats["big_lines"] += 1
             ts = RE_TS.search(line)
             side = RE_SIDE.search(line)
-            return {"type": side.group(1).decode() if side else "user", "_big": True,
-                    "timestamp": ts.group(1).decode() if ts else None,
-                    "_result_ids": [m.decode() for m in RE_RESULT_ID.findall(line)]}
+            d = {"type": side.group(1).decode() if side else "user", "_big": True,
+                 "timestamp": ts.group(1).decode() if ts else None,
+                 "_result_ids": [m.decode() for m in RE_RESULT_ID.findall(line)]}
+            # the folder it was written in, so a transcript two processes write gives it to the right one (agents.Split)
+            cwd = None
+            for cwd in RE_CWD.finditer(line, max(0, len(line) - 65536)):
+                pass
+            if cwd:
+                try:
+                    d["cwd"] = json.loads(b'"' + cwd.group(1) + b'"')
+                except ValueError:
+                    pass
+            return d
         try:
             d = json.loads(line)
         except ValueError:

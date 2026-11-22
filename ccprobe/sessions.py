@@ -27,6 +27,16 @@ def alive(pid):
         return False
 
 
+def registry_entry(pid):
+    """One Claude process's registry entry (<pid>.json), or {}."""
+    try:
+        with open(os.path.join(CLAUDE, "sessions", f"{int(pid)}.json")) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError, TypeError, OverflowError):
+        return {}
+
+
 def read_registry():
     """The session registry: one <pid>.json per Claude process. Only these files are read (never the .key files)."""
     out = []

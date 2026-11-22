@@ -14,7 +14,7 @@ from . import plan as plan_mod
 from . import sessions as sessions_mod
 from . import tokens as tokens_mod
 from . import wts as wts_mod
-from .agents import StepLog, Transcript, agent_state, lead_state, read_brief, read_meta
+from .agents import Split, StepLog, Transcript, agent_state, lead_state, read_brief, read_meta
 from .redact import clip, redact
 
 VERSION = "1.0.0"
@@ -48,14 +48,16 @@ class Collector:
         self.window_s = window_s
         self.ctx_max = ctx_max
         self.tmux = sessions_mod.Tmux()
-        self.trs = {}            # transcript path -> Transcript
+        self.trs = {}            # transcript path (+ "\0<home>\0<every home>" for one process's share: Split) -> Transcript
         self.metas = {}          # meta path -> (mtime, dict)
+        self.homes = {}          # agent transcript path -> the folder it began in (its first entry's cwd), or None
+        self.sharers = {}        # shared transcript (real path) -> every sharer's home seen while it is registered
         self.dead_since = {}     # session id -> first time seen dead
         self.uids = {}           # pid -> its id in the model, kept while it is registered (_unique_ids)
         self.mem = alerts_mod.Memory()
         self.lock = threading.Lock()
         self.tr_lock = threading.Lock()   # held while a reducer changes; /api/agent reads one between updates
-        self.where = {}          # (session id, agent id or "lead") -> (transcript path, project dir)
+        self.where = {}          # (session id, agent id or "lead") -> (key in trs, project dir, transcript path, split)
         self.model = None
         self.digest = None
         self._json, self._json_for = None, None
@@ -90,6 +92,7 @@ class Collector:
         # two sessions "are highlighted in the left pane"): one id each. The first started keeps
         # the conversation's id, so its selection holds; a later one is <id>@<pid>
         self.uids = {s["pid"]: s["uid"] for s in _unique_ids(regs, self.uids)}
+        kept = []
         for s in regs:
             sid = s["uid"]
             if not s["alive"]:
@@ -100,9 +103,13 @@ class Collector:
                 self.dead_since.pop(sid, None)
             if not os.path.exists(s["transcript"]):
                 found = glob.glob(os.path.join(sessions_mod.CLAUDE, "projects", "*", f"{s.get('sessionId') or sid}.jsonl"))
-                if found:   # the projects-dir name rule did not hold (long paths are hashed): find it by session id
-                    s["transcript"] = found[0]
+                if found:   # a conversation resumed in another folder is written where it began (or a long path was
+                    s["transcript"] = found[0]          # hashed): find it by session id
                     s["subagents"] = os.path.join(found[0][:-6], "subagents")
+            kept.append(s)
+        _split_shared(kept, self.sharers)
+        for s in kept:
+            sid = s["uid"]
             try:
                 out.append(self.session_model(s, now))
             except Exception as e:  # one broken session must not blank the others
@@ -201,7 +208,7 @@ class Collector:
         if not hit:
             return None
         with self.steps_lock:                     # the map only: a read (up to 32 MB) must not hold up the tick's _gc
-            log = self.steplogs.pop(hit[0], None) or StepLog(hit[0])
+            log = self.steplogs.pop(hit[0], None) or StepLog(hit[2], Split(*hit[3]) if hit[3] else None)
             self.steplogs[hit[0]] = log
             while len(self.steplogs) > 12:
                 self.steplogs.popitem(last=False)
@@ -244,14 +251,42 @@ class Collector:
             return self._json
 
     # --- transcripts ----------------------------------------------------------------------------------------
-    def transcript(self, path, backfill, max_backfill):
-        tr = self.trs.get(path)
+    def transcript(self, path, backfill, max_backfill, split=None):
+        key = _tr_key(path, split)
+        tr = self.trs.get(key)
         if tr is None:
-            tr = self.trs[path] = Transcript(path, backfill, since=time.time() - HISTORY_S, max_backfill=max_backfill)
+            tr = self.trs[key] = Transcript(path, backfill, since=time.time() - HISTORY_S, max_backfill=max_backfill,
+                                            keep=Split(*split) if split else None)
         with self.tr_lock:        # /api/agent reads a reducer between its updates
             tr.update()
         tr.seen_at = time.time()
         return tr
+
+    def home_of(self, path):
+        """The folder an agent began in: the cwd of the first entry in its transcript's head (read once)."""
+        if path not in self.homes:
+            cwd, budget = None, 262144          # line by line: the first entry (the brief) has it, so one line is read
+            try:
+                with open(path, "rb") as f:
+                    while budget > 0 and cwd is None:
+                        line = f.readline(budget)
+                        if not line:
+                            break
+                        budget -= len(line)
+                        try:
+                            d = json.loads(line)
+                        except ValueError:
+                            continue
+                        if isinstance(d, dict) and isinstance(d.get("cwd"), str) and d["cwd"]:
+                            cwd = d["cwd"]
+            except OSError:
+                return None
+            if cwd is None and budget > 0:
+                return None                     # no entry with a folder yet: asked again next tick
+            self.homes[path] = cwd
+            if len(self.homes) > 4000:
+                self.homes.pop(next(iter(self.homes)))
+        return self.homes[path]
 
     def meta(self, path):
         try:
@@ -282,9 +317,10 @@ class Collector:
     # --- one session ----------------------------------------------------------------------------------------
     def session_model(self, s, now):
         sid = s.get("uid") or s.get("sessionId") or str(s["pid"])
-        main = self.transcript(s["transcript"], MAIN_BACKFILL, MAIN_MAX) if os.path.exists(s["transcript"]) else None
+        split = s.get("split")
+        main = self.transcript(s["transcript"], MAIN_BACKFILL, MAIN_MAX, split) if os.path.exists(s["transcript"]) else None
         if main:
-            self.where[(sid, "lead")] = (s["transcript"], s["cwd"])
+            self.where[(sid, "lead")] = (_tr_key(s["transcript"], split), s["cwd"], s["transcript"], split)
         w = wts_mod.read(s["cwd"]) if wts_mod.is_project(s["cwd"]) else None
         wok = bool(w and not w.get("error"))
         rows = {}
@@ -308,6 +344,9 @@ class Collector:
                                       "meta": self.meta(e.path[:-6] + ".meta.json")})
         except OSError:
             pass
+        if split:   # the agents folder is the conversation's: each process has the agents begun in its own folder
+            who = Split(*split)
+            cands = [c for c in cands if who.owner(self.home_of(c["path"]) or "") in (who.home, None)]
         cands.sort(key=lambda c: c["birth"])
         latest_by_name, who_names = {}, {}
         for c in cands:
@@ -343,7 +382,7 @@ class Collector:
         in_view = [c for c in cands if now - c["mtime"] <= self.window_s or c["id"] in workers]
         trs = {c["id"]: self.transcript(c["path"], AGENT_BACKFILL, AGENT_MAX) for c in in_view}
         for c in in_view:
-            self.where[(sid, c["id"])] = (c["path"], s["cwd"])
+            self.where[(sid, c["id"])] = (c["path"], s["cwd"], c["path"], None)
         ids = set(trs)
 
         # row binding: the HP worker by the state file; others by name ("mp111"), anchored description, own writes
@@ -606,7 +645,7 @@ class Collector:
                                       line=[dict(x, who=redact(x["who"])) for x in line],
                                       waiters=[a["id"] for a in agents if a["state"]["key"] == "waiting_window"])
                 # each table's limit is this lead's own (the worker skill keeps one per Claude session since 2026-11-07)
-                own = wts_mod.read_session(w["root"], s.get("sessionId") or "") if w.get("per_session") else {}
+                own = wts_mod.read_own(w["root"], s.get("sessionId") or "", s["pid"]) if w.get("per_session") else {}
                 wpub["limits"] = wts_mod.apply_limits(w["limit_defaults"], w["groups"], own)
                 held = wts_mod.held_rows(wpub["limits"], w["groups"])
                 # a row's notes: the newest change of its <N>.md or of its own documents (the reader shows both)
@@ -831,6 +870,38 @@ def _notes_of(n, meta, nidx):
     notes file that exists: an unnamed "HP 282: …" worker has none until it writes its first note."""
     nn = n if n in nidx else _task_of_meta(meta, nidx)
     return {"n": nn, "t": nidx[nn]} if nn in nidx else None
+
+
+def _tr_key(path, split):
+    """A transcript's key among the readers: its path, and for one process's share of it the process's home and every
+    sharer's (a sharer joining makes a new reader: an old one would give the newcomer's entries to whoever it began
+    from)."""
+    return "\0".join((path, split[0], *split[1])) if split else path
+
+
+def _split_shared(regs, seen=None):
+    """Processes on one conversation write one transcript and one agents folder. Each in its own folder gets `split`
+    (its home, every sharer's home) to read only its own share; sharers in the same folder cannot be told apart.
+    `seen` ({transcript: homes}, kept by the caller across ticks): a sharer that has gone (its registration with it)
+    still has its entries in the file, so a transcript's homes only grow while any process on it is registered."""
+    by = collections.defaultdict(list)
+    for s in regs:
+        try:
+            if isinstance(s["cwd"], str):
+                by[os.path.realpath(s["transcript"])].append(s)
+        except (KeyError, TypeError, ValueError):
+            pass
+    if seen is not None:
+        for k in [k for k in seen if k not in by]:
+            del seen[k]
+    for key, group in by.items():
+        homes = {s["cwd"].rstrip("/") or "/" for s in group} | set(seen.get(key, ()) if seen is not None else ())
+        homes = tuple(sorted(homes))   # as the entries record it
+        if len(homes) > 1:
+            if seen is not None:
+                seen[key] = homes
+            for s in group:
+                s["split"] = (s["cwd"].rstrip("/") or "/", homes)
 
 
 def _unique_ids(regs, before=None):

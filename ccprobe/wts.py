@@ -9,6 +9,7 @@ import sys
 import time
 
 from .redact import redact
+from . import sessions as sessions_mod
 from .sessions import alive
 
 QUEUE_PY = os.path.expanduser("~/.claude/skills/worker/scripts/queue.py")
@@ -138,6 +139,23 @@ def read_session(root, sid):
         except (OSError, ValueError):
             return {}
     return _cached(("session", path), 2, load)
+
+
+def read_own(root, sid, pid):
+    """One process's own settings: <sid>@<pid> (queue.py's name for a later process on a conversation another runs
+    too), else <sid> unless that file is another live process's on this conversation ({} then: not this one's
+    limits). The test is queue.py's own_session: a pid reused, or a process moved on to another conversation
+    (/clear, /resume), holds nothing."""
+    if not sid:
+        return {}
+    alt = read_session(root, f"{sid}@{pid}")
+    if alt:
+        return alt
+    d = read_session(root, sid)
+    other = d.get("pid")
+    if isinstance(other, int) and other != pid and alive(other) and sessions_mod.registry_entry(other).get("sessionId") == sid:
+        return {}
+    return d
 
 
 def apply_limits(defaults, groups, session=None):
@@ -554,6 +572,9 @@ def history(root):
 
 
 _raw_cache = {}
+# ccprobe is no Claude session, even when started from one: queue.py run without a session's variables reads any
+# project's queue as an onlooker (it refuses a session another project's root: the user, 2026-11-22)
+ONLOOKER = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PID", "CLAUDE_CODE_SESSION_ID")}
 
 
 def _raw_wts(root):
@@ -562,7 +583,8 @@ def _raw_wts(root):
     if hit and time.time() - hit[0] < 10:
         return hit[1]
     try:
-        out = subprocess.run(["python3", QUEUE_PY, "--root", root, "wts"], capture_output=True, text=True, timeout=5).stdout
+        out = subprocess.run(["python3", QUEUE_PY, "--root", root, "wts"], capture_output=True, text=True, timeout=5,
+                             env=ONLOOKER).stdout
     except (OSError, subprocess.SubprocessError):
         out = ""
     _raw_cache[root] = (time.time(), out)

@@ -416,7 +416,7 @@ function sortRail(list, m, alerts) {
     if (!s.alive || s.error) return 4;
     if (mine.some(a => a.sev === 'red') || st.key === 'waiting_user') return 0;   // a question or plan for you
     if (mine.some(a => a.sev === 'amber')) return 1;
-    return (BUSY.includes(st.key) || s.status === 'busy' ? 2 : 3) + (unseen(s) ? .5 : 0);   // unseen after the ones on screen
+    return (BUSY.includes(st.key) || s.status === 'busy' || atWork(s).length ? 2 : 3) + (unseen(s) ? .5 : 0);   // unseen after the ones on screen
   };
   const r = new Map(list.map(x => [x.key, rank(x.s)]));
   return list.slice().sort((x, y) => r.get(x.key) - r.get(y.key) || recent(x, y));
@@ -448,12 +448,20 @@ function saveCustom(keys) {
   while (out.length > 100) { const i = out.findIndex(k => !vis.has(k)); if (i < 0) break; out.splice(i, 1); }
   railOrder = { v: 1, keys: out }; store.set('ccprobe.railOrder', railOrder);
 }
+// the agents still at work while the lead is idle: running, thinking, polling, waiting on their own job or for the
+// window. Such a session is not idle, its dot not idle's amber (the user, 2026-11-22: "there is a HP task waiting for
+// its own background task, so the left side panel's status dot should not be yellow/orange")
+const AT_WORK = ['running', 'thinking', 'polling', 'stuck', 'ended_bg', 'waiting_window'];
+// (a lead waiting for you, a question left open while Claude Code says idle, keeps saying so: that is yours to answer)
+const atWork = s => s.alive && s.status === 'idle' && s.lead?.state?.key !== 'waiting_user'
+  ? (s.agents || []).filter(a => !a.finished && AT_WORK.includes(a.state?.key)) : [];
 function cardHtml(s, alerts, now) {
   const na = (s.agents || []).filter(a => !a.finished).length;
   const nal = alerts.filter(a => a.session === s.id && a.sev !== 'info').length;
-  const st = s.alive ? s.status : 'dead';
-  return `<div class="n"><span class="st ${esc(st)}"></span><span class="nm">${esc(s.project)}</span>${s.host ? `<span class="host" data-tip="${esc(`Runs on ${s.host}, another machine (over SSH)`)}">${icon('i-remote', 'ico10')}${esc(s.host)}</span>` : ''}${nal ? `<span class="b alert">${nal}</span>` : na ? `<span class="b">${na} agent${na > 1 ? 's' : ''}</span>` : ''}</div>
-      <div class="m">${esc(s.lead?.state?.label || st)} · ${ago(s.lead?.state?.since || s.status_since, now)}</div>
+  const st = s.alive ? s.status : 'dead', aw = atWork(s).length;
+  const what = aw ? `${aw} agent${aw > 1 ? 's' : ''} at work` : s.lead?.state?.label || st;
+  return `<div class="n"><span class="st ${esc(st)}${aw ? ' bg' : ''}"></span><span class="nm">${esc(s.project)}</span>${s.host ? `<span class="host" data-tip="${esc(`Runs on ${s.host}, another machine (over SSH)`)}">${icon('i-remote', 'ico10')}${esc(s.host)}</span>` : ''}${nal ? `<span class="b alert">${nal}</span>` : na ? `<span class="b">${na} agent${na > 1 ? 's' : ''}</span>` : ''}</div>
+      <div class="m">${esc(what)} · ${ago(s.lead?.state?.since || s.status_since, now)}</div>
       <div class="m">${s.tmux ? 'tmux ' + esc(s.tmux.session) + ':' + esc(s.tmux.pane) + (unseen(s) ? ' · no terminal' : '') : 'not in tmux'} · v${esc(s.version)}</div>`;
 }
 // a tmux session no terminal shows (its window was closed): it still runs, unseen
@@ -485,7 +493,8 @@ function renderRail(m) {
     const h = cardHtml(s, alerts, m.now);
     if (b._html !== h) { b.innerHTML = h; b._html = h; }
     b.dataset.sid = s.id; b.classList.toggle('on', s.id === S.sid); b.classList.toggle('unseen', unseen(s));
-    b.setAttribute('aria-label', `${pname(s)}, ${s.lead?.state?.label || s.status}${unseen(s) ? ', no terminal open' : ''}`);
+    const aw = atWork(s).length;
+    b.setAttribute('aria-label', `${pname(s)}, ${s.lead?.state?.label || s.status}${aw ? `, ${aw} agent${aw > 1 ? 's' : ''} at work` : ''}${unseen(s) ? ', no terminal open' : ''}`);
     if (unseen(s)) b.dataset.tip = `No terminal shows this tmux session (its window was closed). It still runs; to see it: ${s.host ? `ssh -t ${s.ssh || s.host} ` : ''}tmux attach -t ${s.tmux.session}`;
     else delete b.dataset.tip;
   }
@@ -2175,6 +2184,7 @@ function renderPanel() {
   let anchor = null;
   if (same && pane.scrollTop > 0) for (const el of pane.querySelectorAll('[data-k]')) { const y = el.getBoundingClientRect().top - py; if (y <= 1) anchor = { k: el.dataset.k, y }; else break; }
   pane.innerHTML = h; S.panelHtml = h; PS.key = key;
+  syncBreath(pane);
   pane.scrollTop = m.want;
   const a = anchor && pane.querySelector(`[data-k="${anchor.k}"]`);
   if (a) m.want = pane.scrollTop + a.getBoundingClientRect().top - py - anchor.y;   // what was above it grew or shrank
@@ -2948,6 +2958,11 @@ function taskRun(s, n, a, kind) {
 // a done row the lead has not reviewed yet ("🔍 to review 00:20"): its edge bar breathes slowly until it is reviewed (the
 // user, 2026-11-21: "make it flash slowly to indicate it self is done, but waiting for the lead review")
 const RE_TO_REVIEW_ROW = /^[🔍\s]*to review\b/iu;
+// the panel is drawn again when anything in it changes, which would start the breath over: each new row starts where
+// one clock says the breath is, so it goes on smoothly (BREATH_S is the CSS animation's length). Set from here, after
+// the drawing: the page's CSP drops an inline style attribute
+const BREATH_S = 5;
+const syncBreath = root => { const at = `-${(Date.now() / 1000 % BREATH_S).toFixed(2)}s`; for (const e of root.querySelectorAll('.wrow.review')) e.style.animationDelay = at; };
 function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was last written, if known
   // a queued row in a table whose max is 0 (this session's limit): held like a paused one, not next in line
   if (r.held) return { ri: ROWKIND.paused[0], rc: ROWKIND.paused[1], html: '<span class="sr">queued, </span>held · max 0' };
