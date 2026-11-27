@@ -84,6 +84,9 @@ function el(tag, attrs, parent) {
 }
 function setA(e, attrs) { for (const k in attrs) { const v = String(attrs[k]); if (e.getAttribute(k) !== v) e.setAttribute(k, v); } }
 function setT(e, t) { t = String(t ?? ''); if (e.textContent !== t) e.textContent = t; }
+// a hex's corner k (0 the top, then clockwise: 1 upper right, 2 lower right, 3 bottom, 4 lower left, 5 upper left), `out`
+// px beyond it: where a badge sits, so each badge is centred on a corner of the outline, one corner each
+const hexCorner = (r, k, out = 1) => { const a = Math.PI / 180 * (60 * k - 90), d = r + out; return `translate(${(d * Math.cos(a)).toFixed(1)},${(d * Math.sin(a)).toFixed(1)})`; };
 const hexPts = r => Array.from({ length: 6 }, (_, k) => { const a = Math.PI / 180 * (60 * k - 90); return `${(r * Math.cos(a)).toFixed(1)},${(r * Math.sin(a)).toFixed(1)}`; }).join(' ');
 const measureCtx = document.createElement('canvas').getContext('2d');
 const MONO = getComputedStyle(document.documentElement).getPropertyValue('--mono') || 'monospace';
@@ -1516,7 +1519,9 @@ function makeNode(id) {
   p.hex = el('polygon', { class: 'hex' }, g);
   p.word = el('text', { class: 'word' }, g);   // in the hex: who it is, "HP" over "197", "adv" over "184d", "Lead"
   p.num = el('text', { class: 'num' }, g);
-  // the status badge, top left (the other corners: "!" top right, notes bottom left, the window's lock bottom right)
+  // the badges, each centred on a corner of its own (the user, 2026-11-26: "put their the same style as the "f" legend, at
+  // the vertex"): the state's mark upper left, "!" at the top, the Fable "f" upper right, the window's lock lower right,
+  // notes lower left; the bottom corner is the label's
   p.stb = el('g', { class: 'stb' }, g); el('circle', { r: 9 }, p.stb); p.stbI = el('use', { x: -5.5, y: -5.5, width: 11, height: 11 }, p.stb);
   p.lbl = el('text', { class: 'lbl' }, g);
   p.sub = el('text', { class: 'sub' }, g);
@@ -1526,7 +1531,7 @@ function makeNode(id) {
   // the Fable mark, on the hex's right shoulder: an outlined disc like the others, "f" in mauve, for an
   // agent on a Fable model (the user, 2026-11-19: "juse use one character like "f"")
   p.fable = el('g', { class: 'fable' }, g); el('circle', { r: 9 }, p.fable); el('text', { y: 4 }, p.fable).textContent = 'f';
-  p.badge = el('g', { class: 'badge' }, g); el('circle', { r: 8 }, p.badge); p.badgeT = el('text', { y: 4 }, p.badge);
+  p.badge = el('g', { class: 'badge' }, g); el('circle', { r: 9 }, p.badge); p.badgeT = el('text', { y: 4 }, p.badge);
   p.lockm = el('g', { class: 'lockm' }, g); el('circle', { r: 9 }, p.lockm); el('use', { href: '#i-lock', x: -5.5, y: -6, width: 11, height: 11 }, p.lockm);
   // the notes mark: a ring in the agent's colour; hover lights it, a click opens the notes (as a double-click does)
   p.notem = el('g', { class: 'notem' }, g);
@@ -1648,13 +1653,13 @@ function updateNode(p, n, pos, now, nAlerts) {
   p.word.style.display = two ? '' : 'none';
   if (two) { setT(p.word, top); setA(p.word, { 'font-size': fit(top, r * .36).toFixed(1), y: (-r * .25).toFixed(1) }); }
   setT(p.num, main); setA(p.num, { 'font-size': fit(main, r * .42).toFixed(1), y: two ? (r * .2).toFixed(1) : 1 });
-  // the badge, top left: the state's mark, ring and icon in its colour (the logo a little larger)
+  // the badge, upper left: the state's mark, ring and icon in its colour (the logo a little larger)
   p.stb.style.display = mark ? '' : 'none';
   if (mark) {
     const w = mark === 'blender' ? 14 : 11;
     p.stb.setAttribute('class', `stb s-${mark}`);
     setA(p.stbI, { href: '#' + MARK[mark], x: -w / 2, y: -w / 2, width: w, height: w });
-    setA(p.stb, { transform: `translate(${(-r * .8).toFixed(1)},${(-r * .75).toFixed(1)})` });
+    setA(p.stb, { transform: hexCorner(r, 5) });
   }
   // context: the bar under the label only (no "almost full" pill or alert: the user's call)
   const pct = n.ctx_max ? n.ctx / n.ctx_max : 0;
@@ -1687,17 +1692,16 @@ function updateNode(p, n, pos, now, nAlerts) {
     setA(p.meta, { y: yy }); setT(p.meta, fitW(meta, 10.5)); p.meta.style.display = '';
   } else { p.meta.style.display = 'none'; yy -= 12; }
   p.badge.style.display = nAlerts ? '' : 'none';
-  setA(p.badge, { transform: `translate(${(r * .8).toFixed(1)},${(-r * .75).toFixed(1)})` }); setT(p.badgeT, '!');
+  setA(p.badge, { transform: hexCorner(r, 0) }); setT(p.badgeT, '!');
   const fable = isFable(n.model);
   p.fable.style.display = fable ? '' : 'none';
-  // on the right shoulder (the user, 2026-11-19: "put it in the right shoulder"); the "!" badge sits just above it,
-  // so while it shows, the "f" moves down to the right side's middle
-  if (fable) setA(p.fable, { transform: nAlerts ? `translate(${(r + 1).toFixed(1)},0)` : `translate(${(r * .866 + 1).toFixed(1)},${(-r * .5 - .5).toFixed(1)})` });
+  // on the right shoulder (the user, 2026-11-19: "put it in the right shoulder"); "!" has the top corner, so it stays put
+  if (fable) setA(p.fable, { transform: hexCorner(r, 1) });
   p.lockm.style.display = n.holds?.length ? '' : 'none';   // holds a window (its card is on the shelf, joined by a red line)
   setA(p.lockm, { class: 'lockm' + lkClass(n.holds?.[0] || 0) });   // in its window's colour
   p.notem.style.display = n.notes ? '' : 'none';    // its task has notes: a double-click reads them
-  setA(p.notem, { transform: `translate(${(-r * .8).toFixed(1)},${(r * .72).toFixed(1)})` });
-  setA(p.lockm, { transform: `translate(${(r * .8).toFixed(1)},${(r * .72).toFixed(1)})` });
+  setA(p.notem, { transform: hexCorner(r, 4) });
+  setA(p.lockm, { transform: hexCorner(r, 2) });
   // a one-shot ring when the state changes
   const prev = S.prevState.get(n.id);
   if (prev && prev !== st.key && settings.motion === 'full' && !document.hidden) {
@@ -3199,9 +3203,12 @@ function crewLines(by, list, r, own) {
   for (const { a: c, lvl } of mine.filter(c => !c.a.finished)) {
     const [ci, cc] = stLook(c.state), cm = markOf(c);
     const from = c.parent === 'lead' ? `started by the lead for ${r.n ?? 'it'}` : `spawned by ${by.get(c.parent)?.label || 'an agent that has gone'}`;
-    const tip = `${c.label}${c.desc && c.desc !== c.label ? '\n' + c.desc : ''}\n${from}\n${c.state.label}${c.state.detail ? ' · ' + c.state.detail : ''}\nclick: select it on the graph`;
+    const tip = `${c.label}${c.model ? ` (${modelName(c.model)})` : ''}${c.desc && c.desc !== c.label ? '\n' + c.desc : ''}\n${from}\n${c.state.label}${c.state.detail ? ' · ' + c.state.detail : ''}\nclick: select it on the graph`;
+    // the graph's Fable mark after its name: a task's advisor on Fable reads as one here too (the user, 2026-11-22:
+    // "in the WTS table, can we put a similar mark or legend there, for a tasks's advisor")
+    const fm = isFable(c.model) ? `<span class="fmark" data-tip="${esc(`f: runs on ${modelName(c.model)}`)}">f</span>` : '';
     h += `<span class="obs crew l${Math.min(lvl, 3)}${c.id === S.sel ? ' sel' : ''}" data-select="${esc(c.id)}" data-tip="${esc(tip)}">`
-      + `<span class="cn c-${roleCol(c.role)}">${esc(c.label)}</span><span class="${cm ? 'mk s-' + cm : 'c-' + cc}">${icon(cm ? MARK[cm] : ci)}</span><span class="cs">${esc(c.state.label)}</span></span>`;
+      + `<span class="cn c-${roleCol(c.role)}">${esc(c.label)}</span>${fm}<span class="${cm ? 'mk s-' + cm : 'c-' + cc}">${icon(cm ? MARK[cm] : ci)}</span><span class="cs">${esc(c.state.label)}</span></span>`;
   }
   const fin = mine.filter(c => c.a.finished);
   if (fin.length && (r.loose || LIVEKIND.includes(r.kind))) {

@@ -14,7 +14,7 @@ from . import plan as plan_mod
 from . import sessions as sessions_mod
 from . import tokens as tokens_mod
 from . import wts as wts_mod
-from .agents import Split, StepLog, Transcript, agent_state, lead_state, read_brief, read_meta
+from .agents import Router, Shared, StepLog, Transcript, agent_state, lead_state, read_brief, read_meta
 from .redact import clip, redact
 
 VERSION = "1.0.0"
@@ -48,7 +48,7 @@ class Collector:
         self.window_s = window_s
         self.ctx_max = ctx_max
         self.tmux = sessions_mod.Tmux()
-        self.trs = {}            # transcript path (+ "\0<home>\0<every home>" for one process's share: Split) -> Transcript
+        self.trs = {}            # transcript path (+ "\0<home>\0<every home>" for one process's share) -> Transcript
         self.metas = {}          # meta path -> (mtime, dict)
         self.homes = {}          # agent transcript path -> the folder it began in (its first entry's cwd), or None
         self.sharers = {}        # shared transcript (real path) -> every sharer's home seen while it is registered
@@ -131,11 +131,14 @@ class Collector:
         except Exception as e:                  # the events must never stop the dashboard
             self.last_error = f"feed: {type(e).__name__}: {e}"
         unknown, stats = {}, {"decode_errors": 0, "big_lines": 0, "skipped": 0}
+        tails = set()
         for tr in self.trs.values():
             for k, v in tr.unknown.items():
                 unknown[k] = unknown.get(k, 0) + v
-            for k in stats:
-                stats[k] += tr.tail.stats.get(k, 0)
+            if id(tr.tail) not in tails:          # a shared transcript's sharers read it once
+                tails.add(id(tr.tail))
+                for k in stats:
+                    stats[k] += tr.tail.stats.get(k, 0)
         model = {
             "v": 1, "now": now,
             "server": {"version": VERSION, "started": self.started, "tick_ms": 0, "window_s": self.window_s,
@@ -208,13 +211,14 @@ class Collector:
         if not hit:
             return None
         with self.steps_lock:                     # the map only: a read (up to 32 MB) must not hold up the tick's _gc
-            log = self.steplogs.pop(hit[0], None) or StepLog(hit[2], Split(*hit[3]) if hit[3] else None)
-            self.steplogs[hit[0]] = log
+            key = _tr_key(hit[2], ("", hit[3][1])) if hit[3] else hit[2]   # sharers read a shared one once
+            log = self.steplogs.pop(key, None) or StepLog(hit[2], hit[3][1] if hit[3] else None)
+            self.steplogs[key] = log
             while len(self.steplogs) > 12:
                 self.steplogs.popitem(last=False)
         with log.lock:
             log.read()
-            return log.since(after)
+            return log.since(after, hit[3][0] if hit[3] else None)
 
     def _root(self, sid):
         with self.lock:
@@ -255,8 +259,14 @@ class Collector:
         key = _tr_key(path, split)
         tr = self.trs.get(key)
         if tr is None:
-            tr = self.trs[key] = Transcript(path, backfill, since=time.time() - HISTORY_S, max_backfill=max_backfill,
-                                            keep=Split(*split) if split else None)
+            if split:   # one reader for every sharer: a sharer's part is found through another's, or all are made now
+                home, homes = split
+                sib = next((self.trs[k] for k in (_tr_key(path, (h, homes)) for h in homes) if k in self.trs), None)
+                shared = sib.shared if sib is not None else Shared(path, backfill, homes, since=time.time() - HISTORY_S,
+                                                                   max_backfill=max_backfill)
+                tr = self.trs[key] = shared.part(home)
+            else:
+                tr = self.trs[key] = Transcript(path, backfill, since=time.time() - HISTORY_S, max_backfill=max_backfill)
         with self.tr_lock:        # /api/agent reads a reducer between its updates
             tr.update()
         tr.seen_at = time.time()
@@ -345,8 +355,8 @@ class Collector:
         except OSError:
             pass
         if split:   # the agents folder is the conversation's: each process has the agents begun in its own folder
-            who = Split(*split)
-            cands = [c for c in cands if who.owner(self.home_of(c["path"]) or "") in (who.home, None)]
+            who = Router(split[1])
+            cands = [c for c in cands if who.owner(self.home_of(c["path"]) or "") in (split[0], None)]
         cands.sort(key=lambda c: c["birth"])
         latest_by_name, who_names = {}, {}
         for c in cands:

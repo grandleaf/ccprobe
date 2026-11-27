@@ -422,6 +422,9 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
 .wrow .obs.crew svg { width: 11px; height: 11px; flex: none; }
 .wrow .obs.crew:hover .cn, .wrow .obs.crew.sel .cn { text-decoration: underline; }
 .wrow .obs.crew.fin { cursor: default; opacity: .8; }
+/* the Fable mark after a helper's name, as on its hex: an outlined disc, "f" in mauve */
+.wrow .obs.crew .fmark { flex: none; display: inline-grid; place-items: center; width: 13px; height: 13px; box-sizing: border-box;
+  border-radius: 50%; border: 1.4px solid var(--mauve); color: var(--mauve); font: 700 9px/1 var(--mono); }
 /* the window: its holder's row has a red edge and number, its agent line red with the lock; a waiter's line is amber */
 .wrow.holds { box-shadow: inset 3px 0 0 var(--lk, var(--red)); } .wrow.holds .n { color: var(--lk, var(--red)); }
 .wrow .obs.win { color: var(--c); font-weight: 600; } .wrow .obs.win.s-window { color: var(--s); }

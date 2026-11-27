@@ -30,12 +30,19 @@ some are P1 later, §13.)
   <id>`), then continued in its own (`claude --continue`); both write its one transcript. The model's session `id` is
   unique (`_unique_ids`): the first started keeps the conversation's id, a later one is `<id>@<pid>` (the user,
   2026-11-19: two rail cards lit at once). Sharers in different folders are told apart by folder (`_split_shared`,
-  `agents.Split`; the user, 2026-11-22: a second project's card showed the first's agents and replies): every entry
+  `agents.Router`; the user, 2026-11-22: a second project's card showed the first's agents and replies): every entry
   records the folder it was written in (`cwd`), and the two processes' entries never link to each other, so each
-  reads only the entries written at or under its own folder (one with no folder, a model call or a title, goes with
-  the entry before it). The lead's state, its steps and its agents follow: an agent belongs where its first entry was
-  written. A sharer that exits still owns its entries: the homes seen stay while any process on the file is
-  registered (`Collector.sharers`). The token counts still take the whole file. A worker queue's per-session file is the process's own:
+  reads only the entries written at or under its own folder. The entries with no folder are placed by what they
+  name, never by a guess: a model call (`api-request`) builds on the call before (`base`), and each reply names the
+  call it answers (`requestRef`), so a call is the process's whose reply it builds on (a first one waits for its own
+  reply); the metadata batch written after a reply begins with `last-prompt`, naming its newest entry (`leafUuid`),
+  and the rest of the batch (title, mode) goes with it. An entry nothing places goes to nobody: at the start of a read
+  it is a title the next batch writes again (in one 1.1 GB shared file, going with the entry before put 7 of 1,670
+  model calls and 2 of 1,664 batches with the wrong process). The file is read once for all its sharers
+  (`agents.Shared`, and one `StepLog` keeping each one's steps apart). The lead's state, its steps and its agents
+  follow: an agent belongs where its first entry was written. A sharer that exits still owns its entries: the homes
+  seen stay while any process on the file is registered (`Collector.sharers`). The token counts still take the whole
+  file. A worker queue's per-session file is the process's own:
   `<id>@<pid>.json` (queue.py's name for a later process), else `<id>.json` unless another live process holds it.
 - tmux: `list-panes -a` gives `pane_pid`. The Claude process's **ppid is `pane_pid`** (verified for all 3 panes).
   `pane_title` is `✳ <title>` whether busy or idle, so it is not a state signal.
@@ -360,7 +367,7 @@ Each node shows:
 - in the hex, who it is, in the hex's colour: a small line over a big one, the group over the task and its round
   (`HP` / `184e`, `MP` / `111`), a helper's name split at its number (`adv` / `184d`), or `Lead`; one line when the
   hex is small or the name has no number;
-- a status badge at its top-left corner, only when it is not at work (the spinning arc says when it is): the state's
+- a status badge at its upper-left corner, only when it is not at work (the spinning arc says when it is): the state's
   **mark** (`markOf`, `MARK`), an outlined disc whose ring and icon take the mark's colour. Each kind of waiting has
   its own icon and a colour far from the others: `msg` ✈ cyan (a message: a worker between turns or waiting for its
   advisor), `blender` the Blender logo in its orange with its own white and blue eye (`state.what` from the job's
@@ -371,9 +378,13 @@ Each node shows:
   task's advisor stay on the graph, `_review_state`, and finish once the row is reviewed, accepted or closed; the
   a project's lead, with the user, 2026-11-18: "a worker should not show ✓ finished until the lead has reviewed its
   task"), `done` ✓ blue, the lead's `ask` ? rose. The status line and the WTS agent
-  line show the same mark. The other corners: "!" alerts (red), notes (a green page), the window's lock (red);
+  line show the same mark. Every badge is centred on a corner of the hex, one corner each (`hexCorner`; the user,
+  2026-11-26: "put their the same style as the "f" legend, at the vertex"; until then only the `f` was, the others
+  stood off the outline): the status mark upper left, "!" alerts (red) at the top, the `f` upper right, the window's
+  lock lower right, notes (a green page) lower left; the bottom corner is the label's;
 - on the hex's right shoulder, an outlined mauve disc with `f` for an agent on a Fable model (`isFable`; on the top
-  point it looked odd: the user, 2026-11-19); while the "!" badge shows, the `f` moves down to the right side's middle;
+  point it looked odd: the user, 2026-11-19). It no longer moves when "!" shows (until 2026-11-26 both shared the
+  upper right);
 - tips: the hex's own tip starts with its name and model, `HP 35 (Fable 5.2)`. Each badge has a tip of its own, about
   that badge only (`legend` in `makeNode`): the status mark's name and meaning (`MARKTIP`) with the state's words, the
   alerts on the agent, the window it holds and for how long, its notes, its Fable model (the user, 2026-11-19: "just

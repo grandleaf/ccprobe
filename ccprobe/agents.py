@@ -13,7 +13,7 @@ import time
 from datetime import datetime
 
 from .redact import clip, redact
-from .tail import SKIP_PREFIXES, Tailer
+from .tail import API_REQUEST, SKIP_PREFIXES, Tailer
 
 RE_NOTIFY_ID = re.compile(r"<tool-use-id>(toolu_[A-Za-z0-9_]+)</tool-use-id>")
 RE_TASK_ID = re.compile(r"<task-id>([A-Za-z0-9_-]+)</task-id>")
@@ -137,19 +137,26 @@ def read_brief(path):
     return None, ""
 
 
-class Split:
-    """One process's share of a transcript that several Claude processes on one conversation write, each in its own
-    folder (`claude --resume <id>` in one folder, then `claude --continue` in the folder where the conversation began,
-    whose newest it is: both append to the one file; the user, 2026-11-22: "tell them apart by directory"). An entry
-    records the folder it was written in (`cwd`): it is the process's whose home is the nearest at or above it. One
-    outside every home goes with its parent (`parentUuid`); one with no folder (a model call, a title) with the entry
-    before it. Called once per entry, in file order: each reader keeps its own."""
+class Router:
+    """Who wrote each entry of a transcript several Claude processes on one conversation write, each in its own folder
+    (`claude --resume <id>` in one folder, then `claude --continue` in the folder where the conversation began, whose
+    newest it is: both append to the one file; the user, 2026-11-22: "tell them apart by directory"). Its writer is the
+    process whose home is the nearest at or above the folder the entry records (`cwd`); an entry outside every home is
+    its parent's (`parentUuid`). The entries with no folder are placed by what they name:
+    - a model call (api-request) builds on the call before (`base`), and each reply names the call it answers
+      (`requestRef`): the call is the process's that got that reply; one with no such call waits for its own reply;
+    - the metadata a process writes after a reply begins with last-prompt, naming its newest entry (`leafUuid`);
+    - the rest (a title, a mode) go with the entry before.
+    An entry nothing places goes to nobody, never to both (the start of a read: the next batch writes it again).
+    `route` is called once per entry, in file order."""
+    KEEP = 5000
 
-    def __init__(self, home, homes):
-        self.home = home.rstrip("/") or "/"
-        self.homes = sorted({h.rstrip("/") or "/" for h in homes} | {self.home}, key=len, reverse=True)
-        self.last = True
-        self.uuids = collections.OrderedDict()   # uuid -> mine, the newest few thousand
+    def __init__(self, homes):
+        self.homes = sorted({h.rstrip("/") or "/" for h in homes}, key=len, reverse=True)
+        self.last = None                         # the entry before's writer, when known
+        self.uuids = collections.OrderedDict()   # entry uuid -> its writer's home, the newest few thousand
+        self.calls = collections.OrderedDict()   # model call id -> its writer's home
+        self.waiting = collections.OrderedDict() # model call id -> the call, until its reply says whose it is
 
     def owner(self, cwd):
         """The home nearest at or above `cwd`, or None."""
@@ -158,30 +165,74 @@ class Split:
                 return h
         return None
 
-    def __call__(self, d):
-        cwd = d.get("cwd")
-        own = self.owner(cwd) if isinstance(cwd, str) and cwd else None
-        if own is not None:
-            mine = own == self.home
-        elif cwd and d.get("parentUuid") in self.uuids:
-            mine = self.uuids[d["parentUuid"]]
+    def _keep(self, od, k, v):
+        if isinstance(k, str) and k:
+            od[k] = v
+            if len(od) > self.KEEP:
+                od.popitem(last=False)
+
+    def route(self, d):
+        """[(home, entry)] to hand out for `d`: none while nobody is known to have written it, and with a reply the
+        model call that waited for it, first."""
+        typ, cwd = d.get("type"), d.get("cwd")
+        if isinstance(cwd, str) and cwd:
+            own = self.owner(cwd) or self.uuids.get(d.get("parentUuid"))
+        elif typ == "api-request":
+            own = self.calls.get(d.get("base"))
+            if own is None:
+                self._keep(self.waiting, d.get("id"), d)
+                return []
+        elif typ == "last-prompt":
+            own = self.uuids.get(d.get("leafUuid"))
         else:
-            mine = self.last
-        self.last = mine
-        if d.get("uuid"):
-            self.uuids[d["uuid"]] = mine
-            if len(self.uuids) > 5000:
-                self.uuids.popitem(last=False)
-        return mine
+            own = self.last
+        self.last = own
+        if own is None:
+            return []
+        out = []
+        self._keep(self.uuids, d.get("uuid"), own)
+        if typ == "api-request":
+            self._keep(self.calls, d.get("id"), own)
+        elif typ == "assistant" and d.get("requestRef"):
+            self._keep(self.calls, d["requestRef"], own)
+            call = self.waiting.pop(d["requestRef"], None) if isinstance(d["requestRef"], str) else None
+            if call is not None:
+                out.append((own, call))
+        out.append((own, d))
+        return out
+
+
+class Shared:
+    """One transcript several processes write, read once (see Router): each entry goes to its writer's reducer."""
+
+    def __init__(self, path, backfill, homes, since=None, max_backfill=None):
+        self.tail = Tailer(path, backfill, since=since, max_backfill=max_backfill)
+        self.router = Router(homes)
+        self.parts = {h: Transcript(path, backfill, shared=self) for h in self.router.homes}
+
+    def part(self, home):
+        return self.parts[home.rstrip("/") or "/"]
+
+    def update(self):
+        entries = self.tail.read()
+        for d in entries:
+            try:
+                routed = self.router.route(d)
+            except Exception:              # one odd entry must never stop the tick
+                routed = []
+                self.parts[self.router.homes[0]].unknown["apply-error"] += 1
+            for home, e in routed:
+                self.parts[home].apply_safe(e)
+        return bool(entries)
 
 
 class Transcript:
-    """One transcript (a session's main one, or an agent's), reduced incrementally. `keep` (a Split): only the entries
-    one process wrote, when several write the file."""
+    """One transcript (a session's main one, or an agent's), reduced incrementally. `shared` (a Shared): one process's
+    share of a transcript several write, which that reads and hands out."""
 
-    def __init__(self, path, backfill, since=None, max_backfill=None, keep=None):
-        self.keep = keep
-        self.tail = Tailer(path, backfill, since=since, max_backfill=max_backfill)
+    def __init__(self, path, backfill, since=None, max_backfill=None, shared=None):
+        self.shared = shared
+        self.tail = shared.tail if shared else Tailer(path, backfill, since=since, max_backfill=max_backfill)
         self.pending = {}                      # tool_use_id -> {name, arg, cmd, t, timeout}
         self.handbacks = set()                 # tool_use ids of SubagentHandback calls (their results are not news)
         self.handed_back = False               # it has handed back and made no call since: a late result is not new work
@@ -225,15 +276,18 @@ class Transcript:
         self.brief_full = ""                   # the whole first prompt (to 64 KB): the documents it names (model.task_docs)
 
     def update(self):
+        if self.shared:
+            return self.shared.update()
         entries = self.tail.read()
         for d in entries:
-            try:
-                if self.keep is not None and not self.keep(d):
-                    continue
-                self.apply(d)
-            except Exception:              # one odd entry must never stop the tick
-                self.unknown["apply-error"] += 1
+            self.apply_safe(d)
         return bool(entries)
+
+    def apply_safe(self, d):
+        try:
+            self.apply(d)
+        except Exception:                  # one odd entry must never stop the tick
+            self.unknown["apply-error"] += 1
 
     # --- one entry ------------------------------------------------------------------------------------------
     KNOWN_IGNORED = {"queue-operation", "message", "mode", "last-prompt", "atis-latch", "frame-link", "bridge-session",
@@ -722,14 +776,14 @@ STEP_NEEDLES = (b'"tool_use"', b'"tool_result"', b'"type":"text"')
 class StepLog:
     """One transcript's steps, oldest first: each tool call ({t, tool, arg, d, cmd, err}) and each thing it said ("said")."""
 
-    def __init__(self, path, keep=None):
+    def __init__(self, path, homes=None):
         self.path = path
-        self.keep = keep                         # a Split: only one process's entries (see Transcript)
+        self.homes = homes                       # several processes write it: each one's steps apart (see Router)
+        self.router = Router(homes) if homes else None
         self.ino = None
         self.offset = 0
         self.partial = b""
-        self.steps = []
-        self.calls = collections.OrderedDict()   # tool_use id -> its step (a failed result marks it)
+        self.parts = collections.defaultdict(_Steps)   # a writer's home (None: not split) -> its steps
         self.cut = False                         # the file's start was not read: older steps are missing
         self.used = time.time()
         self.lock = threading.Lock()             # one read at a time; other logs (and the tick) are not held up
@@ -743,7 +797,7 @@ class StepLog:
         skip = False
         if self.ino != st.st_ino or st.st_size < self.offset:      # first sight, replaced or truncated
             lock = self.lock
-            self.__init__(self.path, self.keep and Split(self.keep.home, self.keep.homes))
+            self.__init__(self.path, self.homes)
             self.lock = lock                     # held by this read's caller
             self.ino = st.st_ino
             self.offset = max(0, st.st_size - STEPS_BACK)
@@ -762,19 +816,40 @@ class StepLog:
         if skip and lines:
             lines = lines[1:]                    # read from the middle of a line
         for line in lines:
-            if len(line) > STEP_LINE_MAX or line.startswith(SKIP_PREFIXES) or not any(k in line for k in STEP_NEEDLES):
+            if len(line) > STEP_LINE_MAX or line.startswith(SKIP_PREFIXES) or line.startswith(API_REQUEST):
                 continue
+            if not any(k in line for k in STEP_NEEDLES) and not (self.router and line.startswith(b'{"parentUuid"')):
+                continue                         # no step in it (split: an entry with none still places its children)
             try:
                 d = json.loads(line)
-                if self.keep is None or self.keep(d):
-                    self._entry(d)
+                for home, e in self.router.route(d) if self.router else ((None, d),):
+                    self.parts[home].entry(e)
             except (ValueError, AttributeError, TypeError):
                 continue
-        if len(self.steps) > STEPS_MAX:
-            del self.steps[:len(self.steps) - STEPS_MAX]
-            self.cut = True
+        for part in self.parts.values():
+            if len(part.steps) > STEPS_MAX:
+                del part.steps[:len(part.steps) - STEPS_MAX]
+                part.cut = True
 
-    def _entry(self, d):
+    def since(self, after=None, home=None):
+        """{steps (oldest first), n, cut}: every step kept (of the process at `home`, when split), or from `after` (a
+        time) on, so a page that has the rest asks only for what is new (a step at `after` comes again: its failure may
+        have been marked since)."""
+        part = self.parts.get(home.rstrip("/") or "/" if home else None) or _Steps()
+        steps = part.steps if after is None else [x for x in part.steps if (x["t"] or 0) >= after]
+        return {"steps": steps, "n": len(part.steps), "cut": self.cut or part.cut,
+                "from": part.steps[0]["t"] if part.steps else None}
+
+
+class _Steps:
+    """One writer's steps in a StepLog."""
+
+    def __init__(self):
+        self.steps = []
+        self.calls = collections.OrderedDict()   # tool_use id -> its step (a failed result marks it)
+        self.cut = False                         # older steps were dropped (STEPS_MAX)
+
+    def entry(self, d):
         typ = d.get("type")
         content = (d.get("message") or {}).get("content")
         if typ not in ("assistant", "user") or not isinstance(content, list):
@@ -800,9 +875,3 @@ class StepLog:
                         self.calls.popitem(last=False)
             elif c.get("type") == "text" and str(c.get("text") or "").strip():
                 self.steps.append({"t": t, "tool": "said", "arg": first_line(c["text"], 200)})
-
-    def since(self, after=None):
-        """{steps (oldest first), n, cut}: every step kept, or from `after` (a time) on, so a page that has the rest asks
-        only for what is new (a step at `after` comes again: its failure may have been marked since)."""
-        steps = self.steps if after is None else [x for x in self.steps if (x["t"] or 0) >= after]
-        return {"steps": steps, "n": len(self.steps), "cut": self.cut, "from": self.steps[0]["t"] if self.steps else None}
