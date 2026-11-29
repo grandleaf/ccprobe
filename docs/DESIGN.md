@@ -188,6 +188,10 @@ amber (the user, 2026-11-19: a cyan dot for an idle session); `busy` → `runnin
 An idle lead whose agents are still at work (running, thinking, polling, stuck, waiting on their own job or for the
 window: `AT_WORK`) is not idle on the rail: its dot is a green ring, its line "1 agent at work", and it
 sorts with the busy sessions (the user, 2026-11-22: an HP task waiting on its own background job under an amber dot).
+A lead whose turn is over while a background job it started still runs (a build) is `ended_bg` too, as an agent is:
+"waiting on build · 5m", the same green ring, sorted with the busy (the user, 2026-11-28: "now the lead is busy, but
+the status shows idle"). Only jobs started since the process began count (`startedAt`): one from before a `--resume`
+died with the old process, and no notice of its end ever comes.
 
 ### 5.6 Context gauge
 `ctx_max` = 1 000 000 by default (the Opus 5.5 / Fable sessions here run 1M windows; one compaction shows `preTokens`

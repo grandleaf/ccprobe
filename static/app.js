@@ -419,7 +419,7 @@ function sortRail(list, m, alerts) {
     if (!s.alive || s.error) return 4;
     if (mine.some(a => a.sev === 'red') || st.key === 'waiting_user') return 0;   // a question or plan for you
     if (mine.some(a => a.sev === 'amber')) return 1;
-    return (BUSY.includes(st.key) || s.status === 'busy' || atWork(s).length ? 2 : 3) + (unseen(s) ? .5 : 0);   // unseen after the ones on screen
+    return (BUSY.includes(st.key) || s.status === 'busy' || atWork(s).length || leadOnJob(s) ? 2 : 3) + (unseen(s) ? .5 : 0);   // unseen after the ones on screen
   };
   const r = new Map(list.map(x => [x.key, rank(x.s)]));
   return list.slice().sort((x, y) => r.get(x.key) - r.get(y.key) || recent(x, y));
@@ -458,12 +458,16 @@ const AT_WORK = ['running', 'thinking', 'polling', 'stuck', 'ended_bg', 'waiting
 // (a lead waiting for you, a question left open while Claude Code says idle, keeps saying so: that is yours to answer)
 const atWork = s => s.alive && s.status === 'idle' && s.lead?.state?.key !== 'waiting_user'
   ? (s.agents || []).filter(a => !a.finished && AT_WORK.includes(a.state?.key)) : [];
+// a lead whose turn is over while a background job it started runs (a build): at work too, the same ring (the user,
+// 2026-11-28: "now the lead is busy, but the status shows idle")
+const leadOnJob = s => s.alive && s.lead?.state?.key === 'ended_bg';
 function cardHtml(s, alerts, now) {
   const na = (s.agents || []).filter(a => !a.finished).length;
   const nal = alerts.filter(a => a.session === s.id && a.sev !== 'info').length;
   const st = s.alive ? s.status : 'dead', aw = atWork(s).length;
+  const ring = aw || leadOnJob(s);
   const what = aw ? `${aw} agent${aw > 1 ? 's' : ''} at work` : s.lead?.state?.label || st;
-  return `<div class="n"><span class="st ${esc(st)}${aw ? ' bg' : ''}"></span><span class="nm">${esc(s.project)}</span>${s.host ? `<span class="host" data-tip="${esc(`Runs on ${s.host}, another machine (over SSH)`)}">${icon('i-remote', 'ico10')}${esc(s.host)}</span>` : ''}${nal ? `<span class="b alert">${nal}</span>` : na ? `<span class="b">${na} agent${na > 1 ? 's' : ''}</span>` : ''}</div>
+  return `<div class="n"><span class="st ${esc(st)}${ring ? ' bg' : ''}"></span><span class="nm">${esc(s.project)}</span>${s.host ? `<span class="host" data-tip="${esc(`Runs on ${s.host}, another machine (over SSH)`)}">${icon('i-remote', 'ico10')}${esc(s.host)}</span>` : ''}${nal ? `<span class="b alert">${nal}</span>` : na ? `<span class="b">${na} agent${na > 1 ? 's' : ''}</span>` : ''}</div>
       <div class="m">${esc(what)} · ${ago(s.lead?.state?.since || s.status_since, now)}</div>
       <div class="m">${s.tmux ? 'tmux ' + esc(s.tmux.session) + ':' + esc(s.tmux.pane) + (unseen(s) ? ' · no terminal' : '') : 'not in tmux'} · v${esc(s.version)}</div>`;
 }

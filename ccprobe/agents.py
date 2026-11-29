@@ -659,6 +659,15 @@ def pending_state(tr, now, lock_names, is_holder):
     return {"key": "running", "label": f"{w[0] if w else p['name']} · {_dur(age)}", "since": p["t"], "detail": p["arg"], "what": w and w[0]}
 
 
+def _on_job(tr, now, jobs, detail=""):
+    """Its turn is over and a background job it started still runs: the newest one, named when its command says what it
+    is ("waiting on Blender · 12m")."""
+    tid, t0 = max(jobs.items(), key=lambda kv: kv[1])
+    w = what_of(tr.bg_cmd.get(tid, ""), tr.bg_desc.get(tid, ""))
+    return {"key": "ended_bg", "label": f"waiting on {w[1] if w else 'its job'} · {_hours(now - t0)}",
+            "since": tr.last_ts, "detail": detail or tr.bg_desc.get(tid, ""), "what": w and w[0]}
+
+
 def agent_state(tr, now, *, alive=True, lock_names=(), is_holder=False, row_open=None, row_waits_window=False,
                 recently_messaged=False):
     """{key, label, since, detail} for an agent; first rule that matches wins."""
@@ -673,11 +682,7 @@ def agent_state(tr, now, *, alive=True, lock_names=(), is_holder=False, row_open
                 "api_error": e["what"]}
     ended = tr.last_kind in ("handback", "end", "turn_end")
     if ended and tr.bg_pending:
-        # the newest job it waits on, named when its command says what it is ("waiting on Blender · 12m")
-        tid, t0 = max(tr.bg_pending.items(), key=lambda kv: kv[1])
-        w = what_of(tr.bg_cmd.get(tid, ""), tr.bg_desc.get(tid, ""))
-        return {"key": "ended_bg", "label": f"waiting on {w[1] if w else 'its job'} · {_hours(now - t0)}",
-                "since": tr.last_ts, "detail": tr.bg_desc.get(tid, ""), "what": w and w[0]}
+        return _on_job(tr, now, tr.bg_pending)
     if ended:
         if row_waits_window and not is_holder:
             return {"key": "waiting_window", "label": "waiting for the window", "since": tr.last_ts, "detail": "its row says so", "via": "row"}
@@ -723,7 +728,15 @@ def lead_state(tr, session, now):
     if tr.last_kind == "api_error":           # the request failed for good (the usage limit …): its turn is over
         e = tr.api_error
         return {"key": "idle", "label": "idle", "since": e["t"], "detail": f"its last request failed: {e['text'] or e['what']}"}
-    if tr.last_kind in ("turn_end", "end", "handback"):      # its turn is over: idle until you write
+    if tr.last_kind in ("turn_end", "end", "handback"):      # its turn is over: idle until you write ...
+        # ... unless a background job it started (a build) still runs: at work on it, as an agent is (the user,
+        # 2026-11-28: "now the lead is busy, but the status shows idle"). Only this process's jobs: one started before a
+        # --resume died with the old process and no notice of its end ever comes
+        born = (session.get("startedAt") or 0) / 1000
+        jobs = {k: t for k, t in tr.bg_pending.items() if t >= born - 5}
+        if jobs:
+            return _on_job(tr, now, jobs, "its turn is over (you can write to it); a background job it started still runs: "
+                           + (tr.bg_desc.get(max(jobs, key=jobs.get)) or "its job"))
         return {"key": "idle", "label": "idle", "since": tr.last_ts, "detail": ""}
     if tr.last_kind is None:
         quiet = session.get("status") in ("idle", "shell")

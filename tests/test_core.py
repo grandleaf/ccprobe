@@ -177,6 +177,20 @@ class StateTests(Base):
         st = lead_state(self.tr(), {"alive": True, "status": "busy"}, self.now)
         self.assertEqual(st["key"], "idle")
 
+    def test_a_lead_whose_build_runs_after_its_turn_is_at_work(self):   # the user, 2026-11-28: "the lead is busy, but the status shows idle"
+        self.w.add(tool_use(self.now - 120, "toolu_bg1", "Bash", {"command": "WHO=lead tools/build.sh /tmp/b.log", "run_in_background": True}),
+                   result(self.now - 119, "toolu_bg1"), text(self.now - 110, "The build is running.", stop="end_turn"),
+                   {"type": "system", "subtype": "turn_duration", "timestamp": iso(self.now - 109)})
+        reg = {"alive": True, "status": "shell", "startedAt": (self.now - 3600) * 1000}
+        st = lead_state(self.tr(), reg, self.now)
+        self.assertEqual((st["key"], st["label"]), ("ended_bg", "waiting on build · 2m"))
+        resumed = dict(reg, startedAt=(self.now - 60) * 1000)       # a --resume since: that job died with the old process
+        self.assertEqual(lead_state(self.tr(), resumed, self.now)["key"], "idle")
+        self.w.add({"type": "user", "timestamp": iso(self.now - 5), "origin": {"kind": "task-notification"},
+                    "message": {"content": "<task-notification><tool-use-id>toolu_bg1</tool-use-id></task-notification>"}},
+                   text(self.now - 3, "Built.", stop="end_turn"), {"type": "system", "subtype": "turn_duration", "timestamp": iso(self.now - 2)})
+        self.assertEqual(lead_state(self.tr(), reg, self.now)["key"], "idle")   # its end noticed: idle again
+
     def test_a_shell_session_reads_idle(self):   # the user, 2026-11-19: Claude Code's "shell" showed a cyan dot, not idle
         self.w.add(text(self.now - 300, "Here it is.", stop="end_turn"),
                    {"type": "system", "subtype": "turn_duration", "timestamp": iso(self.now - 299)})
