@@ -757,6 +757,10 @@ function rowIndex(s) {
   if (w && w.groups) for (const g in w.groups) for (const r of w.groups[g]) m.set(r.n, Object.assign({ group: g }, r));
   return m;
 }
+// held: paused or on hold, by you or its row (not one waiting for the window: that one wants to go on). Its lines do not
+// flow (the user, 2026-11-29: "when I hex is paused, lines related to it should be no animation"): the PAUSE message
+// just sent along each one made them all run for minutes while nothing moved
+const isHeld = n => n.state.key === 'parked' || (n.rowKind === 'paused' || n.rowKind === 'parked') && !['running', 'thinking', 'polling'].includes(n.state.key);
 const isParked = n => n.state.key === 'waiting_window' || n.state.key === 'parked' || (n.rowKind === 'paused' || n.rowKind === 'parked') && !['running', 'thinking', 'polling'].includes(n.state.key);
 const radius = n => {
   const c = settings.compact;
@@ -1490,9 +1494,10 @@ function renderGraph(s) {
     if (!seen.has(e.from) || !seen.has(e.to)) continue;
     const v = edgeShow(e, S.model.now, bornOf, dimAll ? S.sel : null, settings.allEdges);   // the layout ignores the setting
     if (!v.show) continue;
-    drawEdge(e.key, e.from, e.to, `edge ${v.kind}${e.hot ? ' hot' : ''}${v.faint ? ' faint' : ''}${v.dim ? ' dim' : ''}`,
+    const held = [e.from, e.to].some(id => { const n = byId.get(id); return n && isHeld(n); });   // a held end: the line is still
+    drawEdge(e.key, e.from, e.to, `edge ${v.kind}${e.hot && !held ? ' hot' : ''}${v.faint ? ' faint' : ''}${v.dim ? ' dim' : ''}`,
       e.kind === 'task' && byId.get(e.to)?.task ? `task ${byId.get(e.to).task}` : '', eSeen);
-    S.edges.get(e.key).flow = flowOf(e, v.kind, S.model.now);
+    S.edges.get(e.key).flow = held ? 0 : flowOf(e, v.kind, S.model.now);
   }
   flowKick();
   const dimRes = id => dimAll && S.sel !== id ? ' dim' : '';

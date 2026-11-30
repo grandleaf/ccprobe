@@ -410,7 +410,9 @@ The selected node gets a dashed outer hex. Nodes are focusable (`tabindex=0`, wi
   - node enter (300 ms).
 - **Steady state:**
   - one spinning arc per `running`/`thinking` node;
-  - a dash flow only on hot edges;
+  - a dash flow only on hot edges, and never on one with a held end (an agent paused or on hold: `isHeld`; the user,
+    2026-11-29: "when I hex is paused, lines related to it should be no animation", after the PAUSE message sent to
+    each worker kept every line flowing for minutes while nothing moved). Waiting for the window is not held;
   - no blinking, and no breathing dots.
   - The arcs and the dash flow step together on one clock, 30 times a second (`FLOW_FPS`), not on every refresh. Each
     step makes Firefox redraw the graph on the CPU (in its GPU process); on a 6K screen at 120 Hz or more that took 1-2.4
