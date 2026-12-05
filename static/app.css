@@ -361,7 +361,7 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
   line-height: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
 .gh .lim { font-size: 11.5px; }
 .gh svg { width: 11px; height: 11px; }
-.wrow { display: grid; grid-template-columns: 4.2ch minmax(0, 1fr) auto; gap: 6px; padding: 5px 4px; border-bottom: 1px solid var(--line); cursor: default; }
+.wrow { display: grid; grid-template-columns: 4.2ch minmax(0, 1fr) auto; gap: 6px; padding: 5px 4px 5px 9px; border-bottom: 1px solid var(--line); cursor: default; }
 .wrow.bound { cursor: pointer; } .wrow.bound:hover { background: var(--surface); }
 /* the haze that marked a row the worker runs ("running N" in its state file) is on the rows that wait or are done
    instead, so the rows at work stand clear (the user, 2026-12-04: "swap, so the queued, and completed should be the
