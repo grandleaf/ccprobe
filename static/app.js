@@ -32,7 +32,7 @@ const STATUS = {
 // a worker waiting for its advisor's round (waits_for) reads as waiting, like one on its background job, not as done
 const stLook = st => st.key === 'parked' && st.sub === 'hold' ? ['i-wait', 'amber'] : st.waits_for ? STATUS.ended_bg : STATUS[st.key] || STATUS.unknown;
 const ROWKIND = {
-  active: ['i-run', 'green'], queued: ['i-wait', 'slate'], paused: ['i-park', 'slate'], parked: ['i-wait', 'amber'],
+  active: ['i-run', 'green'], queued: ['i-queue', 'queued'], paused: ['i-park', 'slate'], parked: ['i-wait', 'amber'],
   asks: ['i-ask', 'rose'], done: ['i-done', 'violet'], closed: ['i-done', 'slate'], other: ['i-wait', 'slate'],
 };
 // the hotter the colour, the higher the priority: HP rose, MP amber, LP green
@@ -48,7 +48,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private window: settings last for this visit */ } },
 };
 const reducedOS = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const settings = Object.assign({ v: 1, theme: 'dark', motion: reducedOS ? 'reduced' : 'full', span: 2700, showFinished: true, autoHide: true, compact: false, notify: false, railSort: 'attn', hideUnseen: false, allEdges: true, wtsTwoLine: true },
+const settings = Object.assign({ v: 1, theme: 'dark', motion: reducedOS ? 'reduced' : 'full', span: 2700, showFinished: true, autoHide: true, compact: false, notify: false, railSort: 'attn', hideUnseen: false, allEdges: true, wtsTwoLine: true, readerWide: false },
   store.get('ccprobe.settings', {}));
 const saveSettings = () => store.set('ccprobe.settings', settings);
 let dismissed = store.get('ccprobe.dismissed', {});    // alert key|sig -> until (epoch s; 1e12 dismissed, 2e12 cleared)
@@ -1542,13 +1542,17 @@ function makeNode(id) {
   p.fable = el('g', { class: 'fable' }, g); el('circle', { r: 9 }, p.fable); el('text', { y: 4 }, p.fable).textContent = 'f';
   p.badge = el('g', { class: 'badge' }, g); el('circle', { r: 9 }, p.badge); p.badgeT = el('text', { y: 4 }, p.badge);
   p.lockm = el('g', { class: 'lockm' }, g); el('circle', { r: 9 }, p.lockm); el('use', { href: '#i-lock', x: -5.5, y: -6, width: 11, height: 11 }, p.lockm);
-  // the notes mark: a ring in the agent's colour; hover lights it, a click opens the notes (as a double-click does)
+  // the notes mark: a ring in the agent's colour; hover lights it, a click opens the task view at its notes
   p.notem = el('g', { class: 'notem' }, g);
   const nm = el('g', { class: 'nm' }, p.notem); el('circle', { r: 9 }, nm); el('use', { href: '#i-doc', x: -5.5, y: -5.5, width: 11, height: 11 }, nm);
-  // a click selects (the panel follows); a double-click, or Enter on the selected agent, opens its task's notes
+  // a click selects (the panel follows); a double-click, or Enter on the selected agent, opens its task's view
   const notesOf = () => { const s = cur(); return s && nodeById(s, id)?.notes; };
+  // its task's view, at the Overview (the user, 2026-12-04: "when double click a hex ... the default is Note, not
+  // overview, make it to overview"); the notes mark opens the Notes tab. An agent with no task: nothing
+  const openIts = () => { const s = cur(), n = s && nodeById(s, id), tn = n && id !== 'lead' ? n.task ?? n.helps ?? n.notes?.n : null;
+    if (tn == null || !anyRow(s, tn)) return false; openReader(tn, 'ov'); return true; };
   g.addEventListener('click', ev => { ev.stopPropagation(); select(id); });
-  g.addEventListener('dblclick', ev => { ev.stopPropagation(); const nt = notesOf(); if (nt) openReader(nt.n); });
+  g.addEventListener('dblclick', ev => { ev.stopPropagation(); openIts(); });
   p.notem.addEventListener('click', ev => { ev.stopPropagation(); const nt = notesOf(); if (!nt) return; if (S.sel !== id) select(id); openReader(nt.n); });
   p.notem.addEventListener('dblclick', ev => ev.stopPropagation());   // its click already opened them
   // a badge's tip says what that badge means, not the whole agent (the user, 2026-11-19: "just show the info regards the
@@ -1565,8 +1569,7 @@ function makeNode(id) {
   g.addEventListener('keydown', ev => {
     if (ev.key !== 'Enter' && ev.key !== ' ') return;
     ev.preventDefault();
-    const nt = ev.key === 'Enter' && S.sel === id && notesOf();
-    if (nt) openReader(nt.n); else select(id);
+    if (!(ev.key === 'Enter' && S.sel === id && openIts())) select(id);
   });
   g.addEventListener('mouseenter', () => showTip(g, nodeTip(id)));
   g.addEventListener('mouseleave', hideTip);
@@ -1708,7 +1711,7 @@ function updateNode(p, n, pos, now, nAlerts) {
   if (fable) setA(p.fable, { transform: hexCorner(r, 1) });
   p.lockm.style.display = n.holds?.length ? '' : 'none';   // holds a window (its card is on the shelf, joined by a red line)
   setA(p.lockm, { class: 'lockm' + lkClass(n.holds?.[0] || 0) });   // in its window's colour
-  p.notem.style.display = n.notes ? '' : 'none';    // its task has notes: a double-click reads them
+  p.notem.style.display = n.notes ? '' : 'none';    // its task has notes: a click on the mark reads them
   setA(p.notem, { transform: hexCorner(r, 4) });
   setA(p.lockm, { transform: hexCorner(r, 2) });
   // a one-shot ring when the state changes
@@ -2127,7 +2130,7 @@ function nodeTip(id) {
   const tok = tk && tk.n ? `tokens: ${tfmt(v[3])} out · ${tfmt(v[0] + v[1])} in · ${tfmt(v[2])} cache read\n  in = ${tfmt(v[0])} input + ${tfmt(v[1])} cache write · ${exact(tk.n)} replies` : '';
   const mdl = modelName(n.model);
   return [(n.label || s.project) + (mdl ? ` (${mdl})` : ''), st.label, n.task ? `task ${n.task}: ${n.task_title || ''}` : '', n.ctx ? `context ${kfmt(n.ctx)} / ${kfmt(n.ctx_max)}` : '',
-    tok, st.detail ? 'now: ' + st.detail : '', 'last active ' + ago(n.last_ts, S.model.now), n.notes ? `double-click: task ${n.notes.n}'s notes` : ''].filter(Boolean).join('\n');
+    tok, st.detail ? 'now: ' + st.detail : '', 'last active ' + ago(n.last_ts, S.model.now), n.role !== 'lead' && (n.task ?? n.helps ?? n.notes?.n) != null ? `double-click: task ${n.task ?? n.helps ?? n.notes.n}'s view` : ''].filter(Boolean).join('\n');
 }
 
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) { S.tab = b.dataset.tab; S.tabWas = null; renderPanel(); } });
@@ -2190,6 +2193,8 @@ function renderPanel() {
   if (h === S.panelHtml) return void focusOn(want);
   // keep the reader's place (PS): the section header at the top of the view stays where it was, and focus stays put
   const pane = $('panel'), py = pane.getBoundingClientRect().top, fk = want || document.activeElement?.dataset?.k;
+  // a focused WTS or History row keeps the focus (rows are no [data-k] anchors: those also hold the scroll place)
+  const ft = !fk && document.activeElement?.matches?.('#panel [data-task][tabindex]') ? document.activeElement.dataset.task : null;
   const key = placeKey(), m = placeOf(key), same = key === PS.key && !m.clampedAt;
   // the same place, not cut short: where the pane is now is the reader's, even when its scroll event has not run yet
   // (a rebuild between the two snapped the WTS tab, which has no [data-k] anchors, back to the last event's place)
@@ -2203,11 +2208,14 @@ function renderPanel() {
   if (a) m.want = pane.scrollTop + a.getBoundingClientRect().top - py - anchor.y;   // what was above it grew or shrank
   setPlace(pane, m, m.want);
   focusOn(fk);
-  pane.querySelectorAll('svg.pbar').forEach(svg => {
-    const f = +svg.dataset.frac; const r = svg.querySelector('.fg');
-    if (r) r.setAttribute('width', (Math.max(0, Math.min(1, f)) * 100).toFixed(1) + '%');
-  });
+  if (ft) pane.querySelector(`[data-task="${ft}"][tabindex]`)?.focus({ preventScroll: true });
+  fillBars(pane);
 }
+// a bar's fill, set once it is in the page (the page's CSP takes no inline style)
+const fillBars = root => root.querySelectorAll('svg.pbar').forEach(svg => {
+  const f = +svg.dataset.frac; const r = svg.querySelector('.fg');
+  if (r) r.setAttribute('width', (Math.max(0, Math.min(1, f)) * 100).toFixed(1) + '%');
+});
 const pbar = (frac, lvl) => `<svg class="pbar" data-frac="${frac}"><rect class="bg" width="100%" height="6" rx="3"/><rect class="fg ${lvl}" width="0" height="6" rx="3"/></svg>`;
 
 // ---- the agent panel's detail (brief, report, files, trouble, the command in flight): fetched from /api/agent for the
@@ -2600,22 +2608,43 @@ function notesHtml(s, n, fin) {
   return h;
 }
 
-// the reader: over the graph (the widest place), the panel stays beside it; Esc or × closes it
-S.reader = null;   // { sid, n, doc, pic }
-function openReader(n, doc = 0, pic = null, find = null) { S.reader = { sid: S.sid, n, doc, pic, find }; S.readerKey = null; hideTip(); syncReader(); $('reader').querySelector('.rdx')?.focus({ preventScroll: true }); }
-function closeReader() { const was = S.reader; S.reader = null; syncReader(); if (was) document.querySelector(`#panel [data-notes="${was.n}"]`)?.focus({ preventScroll: true }); }
+// the reader: over the graph (the widest place), the panel stays beside it; Esc or × closes it. It is the task view: its
+// first tab, Overview ('ov'), is the task itself (overviewHtml), then the task's documents (the notes, briefs, status)
+S.reader = null;   // { sid, n, doc: 'ov' or a document's index, pic, find }
+function openReader(n, doc = 0, pic = null, find = null) {
+  const was = S.reader;
+  S.reader = { sid: S.sid, n, doc, pic, find }; S.readerKey = null; hideTip(); syncReader();
+  if (!was || was.n !== n) renderPanel();   // its row in the WTS tab is marked while it is open
+  $('reader').querySelector('.rdx')?.focus({ preventScroll: true });
+}
+function closeReader() {
+  const was = S.reader; S.reader = null; syncReader(); renderPanel();
+  if (was) document.querySelector(`#panel [data-task="${was.n}"], #panel [data-notes="${was.n}"]`)?.focus({ preventScroll: true });
+}
 function syncReader() {
   const R = S.reader, el = $('reader');
   if (!R || !cur() || cur().id !== R.sid) {
     S.reader = null; S.readerKey = null;
     if (!el.hidden) { el.hidden = true; el.innerHTML = ''; $('stage').classList.remove('reading'); }
+    document.body.classList.remove('tvwide');
     return;
   }
-  const s = cur(), t = notesT(s, R.n), d = wantNotes(s.id, R.n, t);
-  const key = [R.sid, R.n, R.doc, t, S.notes.get(s.id + '/' + R.n)?.v ?? '', R.pic].join('|');
+  // wide: over the sessions list and the graph, in the layout's grid
+  const home = settings.readerWide ? document.querySelector('.layout') : $('stage');
+  if (el.parentElement !== home) home.appendChild(el);
+  el.classList.toggle('wide', !!settings.readerWide);
+  document.body.classList.toggle('tvwide', !!settings.readerWide);   // and the timeline's room: it is put away while the view is open
+  const s = cur(), t = notesT(s, R.n), d = wantNotes(s.id, R.n, t), ov = R.doc === 'ov';
+  const td = ov ? wantTask(s, R.n) : undefined;
+  if (!ov && d && !d.docs?.[R.doc]) R.doc = 'ov';   // a document that is gone (or a task with none): its Overview
+  // the task's row arriving builds the whole view again (a closed row's title and table come with it); after that the
+  // Overview's parts follow it one by one (syncOverview)
+  const key = [R.sid, R.n, R.doc, t, S.notes.get(s.id + '/' + R.n)?.v ?? '', ov && td ? 'T' : '', R.pic].join('|');
   if (key === S.readerKey) {   // nothing to rebuild: only the header's status moves on (its time; done at last)
     const rds = el.querySelector('.rds'), now = readerStatus(s, R.n);
     if (rds && rds.outerHTML !== now) rds.outerHTML = now;
+    syncNav(el, s, R);
+    if (ov) syncOverview(el, s, R, d, td);   // the Overview follows the task live, part by part
     return;
   }
   if (S.readerKey && d && key.split('|').slice(0, -1).join('|') === S.readerKey.split('|').slice(0, -1).join('|')) {
@@ -2626,7 +2655,8 @@ function syncReader() {
   const body = el.querySelector('.rdbody'), keepAt = S.readerKey && S.readerKey.split('|').slice(0, 3).join('|') === key.split('|').slice(0, 3).join('|');
   const top = body ? body.scrollTop : 0;
   S.readerKey = key; el.hidden = false; $('stage').classList.add('reading');
-  el.innerHTML = readerHtml(s, R, d);
+  el.innerHTML = readerHtml(s, R, d, td);
+  fillBars(el);
   if (keepAt) el.querySelector('.rdbody').scrollTop = top;
   if (R.find && d) { headTo(el, R.find); R.find = null; }   // opened at a part (Progress: where the task stands)
 }
@@ -2636,19 +2666,35 @@ function headTo(el, text) {
   const hit = [...el.querySelectorAll('.rdart h2, .rdart .mdh')].find(x => norm(x.textContent) === want);
   if (hit && b) b.scrollTop += hit.getBoundingClientRect().top - b.getBoundingClientRect().top - 8;
 }
+// the status in the reader's header: an open row's, as its WTS row shows it; a closed one's outcome (History)
 function readerStatus(s, n) {
-  const row = rowIndex(s).get(n), st = row && rowState(s, row, S.model.now);
+  const row = anyRow(s, n);
+  if (row?.hist) {   // short: why it closed is the Overview's
+    const h = row.hist, when = [h.date, h.time].filter(Boolean).join(' ');
+    return `<span class="rds rst c-${h.ok ? 'green' : 'slate'}" data-tip="${esc(h.why || '')}">${icon(h.ok ? 'i-done' : 'i-x')}${h.ok ? 'accepted' : 'closed'}${when ? ' · ' + esc(when) : ''}</span>`;
+  }
+  const st = row && rowState(s, row, S.model.now);
   return st ? `<span class="rds rst c-${st.rc}">${icon(st.ri)}${st.html}</span>` : '';
 }
-function readerHtml(s, R, d) {
-  const row = rowIndex(s).get(R.n);
-  const doc = d?.docs?.[R.doc] || d?.docs?.[0], p = doc && mdDoc(d, doc);
-  const title = (p && notesTitle(p.title)) || row?.title || p?.title || '';
-  let h = `<div class="rdhead"><div class="rdt"><span class="rdn">Task ${R.n}</span>${row ? `<span class="rdg c-${GROUPCOL[row.group] || 'slate'}">${row.group}</span>${readerStatus(s, R.n)}` : ''}`
-    + `<button class="iconbtn rdx" data-rdclose aria-label="Close the notes (Esc)" data-tip="Close (Esc)">${icon('i-x')}</button></div>`
+function readerHtml(s, R, d, td) {
+  const row = anyRow(s, R.n), ov = R.doc === 'ov';
+  const doc = ov ? null : d?.docs?.[R.doc] || d?.docs?.[0], p = doc && mdDoc(d, doc);
+  const nd = d?.docs?.find(x => x.kind === 'notes'), np = !ov ? null : nd && mdDoc(d, nd);
+  const title = row?.title || td?.title || ((p || np) && notesTitle((p || np).title)) || p?.title || '';
+  const g = row?.group || td?.pri;
+  let h = `<div class="rdhead"><div class="rdt"><span class="rdn">Task ${R.n}</span>${g ? `<span class="rdg c-${GROUPCOL[g] || 'slate'}">${esc(g)}</span>` : ''}${readerStatus(s, R.n)}`
+    + `<span class="rdbtns" data-nav="${(nv => nv.prev + '|' + nv.next)(navOf(s, R))}">${navBtns(s, R)}<button class="iconbtn rdwide" data-rdwide aria-pressed="${!!settings.readerWide}" aria-label="Wider: over the sessions too" data-tip="${settings.readerWide ? 'Back over the graph only' : 'Wider: over the sessions list and the timeline too'}">${icon('i-fit')}</button>`
+    + `<button class="iconbtn rdx" data-rdclose aria-label="Close (Esc)" data-tip="Close (Esc)">${icon('i-x')}</button></span></div>`
     + `<div class="rdtitle" id="rdTitle">${mdInline(title, null)}</div>`;
-  if (!d) return h + `</div><div class="rdbody"><div class="empty-note">${d === undefined ? 'Loading…' : 'The notes could not be read.'}</div></div>`;
-  h += `<div class="rdtabs" role="tablist">${d.docs.map((x, i) => `<button role="tab" aria-selected="${x === doc}" data-rddoc="${i}">${esc(docLabel(x))}</button>`).join('')}`
+  // the tabs: the task's Overview, then its documents
+  const tabs = `<button role="tab" aria-selected="${ov}" data-rdov>Overview</button>` + (d?.docs || []).map((x, i) => `<button role="tab" aria-selected="${x === doc}" data-rddoc="${i}">${esc(docLabel(x))}</button>`).join('');
+  if (ov) {
+    const meta = td?.task ? `queue.md row · ${kbn(td.task.length + td.state.length)}` : '';
+    return h + `<div class="rdtabs" role="tablist">${tabs}<span class="rdmeta">${meta}</span></div></div>`
+      + `<div class="rdbody ov">${overviewHtml(s, R, d, td)}</div>` + (d ? lightboxHtml(s, R, d) : '');
+  }
+  if (!d) return h + `<div class="rdtabs" role="tablist">${tabs}</div></div><div class="rdbody"><div class="empty-note">${d === undefined ? 'Loading…' : 'The notes could not be read.'}</div></div>`;
+  h += `<div class="rdtabs" role="tablist">${tabs}`
     + `<span class="rdmeta">${esc(doc.name)} · updated ${hhmm(doc.mtime)}${S.model.now - doc.mtime > 86400 ? ' ' + new Date(doc.mtime * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''} · ${kbn(doc.size)}${doc.cut ? ' · cut at 400 KB' : ''}</span></div></div>`;
   const pics = doc.kind === 'notes' ? d.pics : [];
   const toc = p.secs.map(x => `<button${x.lv === 1 ? ' class="part"' : ''} data-rdsec="${x.slug}">${esc(mdPlain(x.h))}</button>` + x.toc.map(t => `<button class="sub" data-rdsec="${t.id}">${esc(t.text)}</button>`).join('')).join('');
@@ -2667,13 +2713,18 @@ function lightboxHtml(s, R, d) {
     + `<a href="${src}" target="_blank" rel="noopener">open full size</a><button class="linkbtn" data-lbclose>close</button></div></div>`;
 }
 $('reader').addEventListener('click', e => {
-  const t = e.target.closest('[data-rdclose],[data-rddoc],[data-rdsec],[data-pic],[data-lbclose]');
+  const t = e.target.closest('[data-rdclose],[data-rddoc],[data-rdov],[data-rdnav],[data-rdwide],[data-ovsel],[data-ovopen],[data-rdsec],[data-pic],[data-lbclose]');
   if (!t || (t.hasAttribute('data-lbclose') && e.target.closest('img, a'))) return;
   const R = S.reader;
   if (!R) return;
   if (t.hasAttribute('data-rdclose')) return closeReader();
   if (t.hasAttribute('data-lbclose')) { R.pic = null; return syncReader(); }
-  if (t.dataset.rddoc) { R.doc = +t.dataset.rddoc; R.pic = null; S.readerKey = null; syncReader(); $('reader').querySelector('.rdbody').scrollTop = 0; return; }
+  if (t.hasAttribute('data-rdnav')) return stepTask(+t.dataset.rdnav);
+  if (t.hasAttribute('data-rdwide')) { settings.readerWide = !settings.readerWide; saveSettings(); S.readerKey = null; syncReader(); $('reader').querySelector('.rdwide')?.focus({ preventScroll: true }); return; }
+  if (t.dataset.ovsel) { closeReader(); return showAgent(t.dataset.ovsel); }   // an agent of the task: on the graph
+  if (t.dataset.ovopen) { const n = +t.dataset.ovopen; if (anyRow(cur(), n)) { openReader(n, 'ov'); revealRow(n); } return; }   // a task it names
+  if (t.hasAttribute('data-rdov')) { R.doc = 'ov'; R.pic = null; S.readerKey = null; syncReader(); $('reader').querySelector('.rdbody').scrollTop = 0; return; }
+  if (t.dataset.rddoc) { R.doc = +t.dataset.rddoc; R.pic = null; R.find = t.dataset.find || null; S.readerKey = null; syncReader(); if (!R.find) $('reader').querySelector('.rdbody').scrollTop = 0; return; }
   if (t.dataset.pic) { R.pic = +t.dataset.pic; return syncReader(); }
   const sec = $('reader').querySelector(`.rdart [data-sec="${t.dataset.rdsec}"]`);
   if (sec) { const b = $('reader').querySelector('.rdbody'); b.scrollTo({ top: b.scrollTop + sec.getBoundingClientRect().top - b.getBoundingClientRect().top - 8, behavior: settings.motion === 'full' ? 'smooth' : 'auto' }); }
@@ -2688,7 +2739,283 @@ function readerKey(e) {   // true when the reader took the key
     if (pics.length) { R.pic = pics[(k + (e.key === 'ArrowRight' ? 1 : -1) + pics.length) % pics.length].i; syncReader(); }
     return true;
   }
+  // ← →: the task before or after it in the WTS tab (a key with a modifier, or one in a wide table, is the browser's)
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.defaultPrevented && !e.target.closest?.('.mdtable, .splitter')) {
+    stepTask(e.key === 'ArrowRight' ? 1 : -1);
+    return true;
+  }
   return false;
+}
+
+// ---- the task view's Overview (the user, 2026-12-04: "when I click on an item in the WTS table, nothing happens. what
+// if we do a pop up that fill quite some area of the screen, to describe the detail or put essential info regards the
+// task there ... the purpose is for a better viewing of the detail of each task since the agent tab's display area is
+// limited"). A click on a WTS or History row opens it in the reader, over the graph, so the table stays beside it to
+// pick the next one (← → step through it; the wide button takes the sessions list and the timeline's room too). On the
+// left the task in its own words: its whole Task cell with each addendum in a block of its own (the row's tip held only
+// its first 600 characters), its whole State, where its status file says it stands, the outcome of its notes. On the
+// right how it is going: its status and times, its agents at work now, every agent it had, what it spent. Each part is
+// drawn again only when it changes, and never while you are selecting text in it ----
+S.taskD = new Map();   // sid/n -> { d, at, sig, busy }: /api/task, the task's whole row and every agent it had
+S.ovSecs = null;       // { key, parts: Map(part -> html) }: what the Overview shows now, part by part
+function wantTask(s, n) {
+  const k = s.id + '/' + n, e = S.taskD.get(k), row = rowIndex(s).get(n);
+  // asked again when its row moves on (its State, status) or an agent of it comes or goes; else every 15 s
+  const sig = (row ? [row.status, row.state, row.kind].join('|') : 'closed') + '|'
+    + (s.agents || []).filter(a => (a.task ?? a.helps) === n).map(a => a.id + (a.finished ? '.' : '')).join(',');
+  if (e && (e.busy || (e.sig === sig && Date.now() - e.at < 15000))) return e.d;
+  if (S.taskD.size > 40) S.taskD.clear();
+  S.taskD.set(k, { d: e?.d, at: Date.now(), sig, busy: true });
+  fetch(`/api/task?s=${encodeURIComponent(s.id)}&n=${n}`, { cache: 'no-store' })
+    .then(r => r.ok ? r.json() : r.status === 404 ? null : undefined).catch(() => undefined)
+    .then(d => { S.taskD.set(k, { d: d === undefined ? e?.d ?? null : d, at: Date.now(), sig, busy: false }); syncReader(); });
+  return e?.d;
+}
+// a task's row wherever it is: its table's (open), else History's (closed: { hist })
+function anyRow(s, n) {
+  const r = rowIndex(s).get(n);
+  if (r) return r;
+  const h = ((S.hist?.sid === s.id && S.hist.rows) || s.wts?.history || []).find(x => x.n === n);
+  return h ? { n, group: h.pri, title: h.title, kind: 'closed', hist: h } : null;
+}
+// a WTS or History row's click: its task view (a second click on the open one closes it). Its agent is selected too,
+// so the graph and the Agent tab show it once the view is closed
+function openTaskRow(n, agent) {
+  const R = S.reader;
+  if (R && R.sid === S.sid && R.n === n) return closeReader();
+  if (agent && S.sel !== agent) { S.sel = agent; unhideAgents([agent]); render(); }
+  openReader(n, 'ov');
+}
+// the tasks in the WTS tab's order: its tables, then History while it is open
+function taskSeq(s) {
+  const w = s.wts;
+  if (!w || w.error) return [];
+  const out = groupsOf(w).flatMap(g => (w.groups[g] || []).map(r => r.n));
+  if (histOpen) out.push(...((S.hist?.sid === s.id && S.hist.rows) || w.history || []).map(r => r.n));
+  return [...new Set(out)];
+}
+function navOf(s, R) {
+  const seq = taskSeq(s), i = seq.indexOf(R.n);
+  return { prev: i > 0 ? seq[i - 1] : null, next: i >= 0 && i < seq.length - 1 ? seq[i + 1] : null };
+}
+function navBtns(s, R) {
+  const { prev, next } = navOf(s, R);
+  const b = (d, n, cls, word, key) => `<button class="iconbtn rdnav ${cls}" data-rdnav="${d}"${n == null ? ' disabled' : ''} aria-label="${word} task${n == null ? '' : ' ' + n}" `
+    + `data-tip="${n == null ? `No ${word.toLowerCase()} task in the WTS tab` : `${word} task: ${n} (${key})`}">${icon('i-chev')}</button>`;
+  return b(-1, prev, 'prev', 'Previous', '←') + b(1, next, 'next', 'Next', '→');
+}
+function syncNav(el, s, R) {   // the table moves on (a row done, one added): the arrows follow it
+  const { prev, next } = navOf(s, R), k = prev + '|' + next, box = el.querySelector('.rdbtns');
+  if (!box || box.dataset.nav === k) return;
+  const had = document.activeElement?.closest?.('.rdnav')?.classList.contains('prev') ? '.prev' : document.activeElement?.closest?.('.rdnav') ? '.next' : null;
+  box.querySelectorAll('.rdnav').forEach(x => x.remove());
+  box.insertAdjacentHTML('afterbegin', navBtns(s, R));
+  box.dataset.nav = k;
+  if (had) box.querySelector('.rdnav' + had)?.focus({ preventScroll: true });
+}
+function stepTask(d) {
+  const R = S.reader, s = cur();
+  if (!R || !s) return;
+  const { prev, next } = navOf(s, R), n = d < 0 ? prev : next;
+  if (n == null) return;
+  const on = document.activeElement?.closest?.('.rdnav') ? (d < 0 ? '.prev' : '.next') : null;
+  openReader(n, R.doc === 'ov' || !notesT(s, n) ? 'ov' : 0);   // its notes when you were reading notes and it has some
+  revealRow(n);
+  if (on) $('reader').querySelector('.rdnav' + on + ':not([disabled])')?.focus({ preventScroll: true });
+}
+// the open task's row in sight in the WTS tab (after ← →): a third of the way down when it was out of view
+function revealRow(n) {
+  const el = S.tab === 'wts' && $('row-' + n), pane = $('panel');
+  if (!el) return;
+  const r = el.getBoundingClientRect(), bar = document.querySelector('.jump');
+  if (r.top < (bar ? bar.getBoundingClientRect().bottom : pane.getBoundingClientRect().top) || r.bottom > pane.getBoundingClientRect().bottom) belowBar(el, 'auto', true);
+}
+
+// a Task cell as the task view shows it: who queued it and when, muted; the task in paragraphs at its own labels, each
+// in bold (a sentence that starts with a few words and a colon: "Meaning:", "Checked by:", "Visual task:", "In plain
+// terms (#1):", as the rows of three projects write them); then each labelled part (**Addendum (the user, 2026-11-21
+// 10:15):**, a lead review) in a block of its own under its label. A document of the task it names opens in its tab
+const RE_TLABEL = /\*\*([^*\n]{1,140}?)\*\*/g;
+const TLAB = String.raw`[A-Z][A-Za-z]+(?: [a-z]+){0,3}(?: \([^()*]{1,30}\))?:(?=\s)`;
+const RE_TPARA = new RegExp(String.raw`(?<=[.!?'"”)\]]\s+)(?=${TLAB})`), RE_TLEAD = new RegExp('^' + TLAB);
+function taskTextHtml(text, docs) {
+  text = String(text).replace(/<br\s*\/?>/gi, '\n');
+  const blocks = [];
+  let at = 0, label = null, m;
+  RE_TLABEL.lastIndex = 0;
+  while ((m = RE_TLABEL.exec(text))) {
+    const after = text[RE_TLABEL.lastIndex] === ':';
+    if (!/:\s*$/.test(m[1]) && !after) continue;   // a bold word in a sentence stays in it
+    blocks.push({ label, text: text.slice(at, m.index) });
+    label = m[1].replace(/:\s*$/, '').trim();
+    at = RE_TLABEL.lastIndex + (after ? 1 : 0);
+  }
+  blocks.push({ label, text: text.slice(at) });
+  let queued = '', adds = 0, html = '';
+  const paras = t => t.split(/\n+/).flatMap(x => x.split(RE_TPARA)).map(x => x.trim()).filter(Boolean)
+    .map(x => `<p>${mdInline(x.replace(RE_TLEAD, l => `**${l}**`), null)}</p>`).join('');
+  for (const b of blocks) {
+    const t = b.text.trim();
+    if (!b.label) {
+      if (!t) continue;
+      const q = t.match(/^((?:Queued|PUSHED|PUSH OVERRIDE)[^(:]*(?:\(([^)]*)\))?:)\s*/i);
+      const dm = q?.[2]?.match(/(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d:\d\d))?/);
+      if (dm && !queued) queued = `${+dm[2]}/${+dm[3]}${dm[4] ? ' ' + dm[4] : ''}`;
+      html += (q ? `<p class="ovq">${esc(q[1].replace(/:$/, ''))}</p>` : '') + paras(q ? t.slice(q[0].length) : t);
+    } else {
+      if (/^addend/i.test(b.label)) adds++;
+      const lead = /^(?:lead|review)/i.test(b.label), lab = b.label.replace(/^(.*?)\s*\((.*)\)$/, '$1 · $2');
+      html += `<div class="ovadd${lead ? ' lead' : ''}"><div class="ovah">${esc(lab)}</div>${paras(t)}</div>`;
+    }
+  }
+  return { html: linkDocs(html, docs), adds, queued };
+}
+// the paths of a task's documents, where its words name them, open that document's tab
+function linkDocs(html, docs) {
+  const list = (docs || []).map((x, i) => [esc(x.path), i]).filter(([p]) => p.length > 5).sort((a, b) => b[0].length - a[0].length);
+  if (!list.length) return html;
+  return html.replace(/(^|>)([^<]+)/g, (m0, gt, t) => {
+    for (const [p, i] of list) t = t.split(p).join(`\u0001${i}\u0002`);
+    return gt + t.replace(/\u0001(\d+)\u0002/g, (_, i) => `<button class="doclink" data-rddoc="${i}" data-tip="${esc(docLabel(docs[+i]))}: open it here">${esc(docs[+i].path)}</button>`);
+  });
+}
+const ovHead = (title, right = '') => `<div class="ovh"><span>${title}</span><span class="fm">${right}</span></div>`;
+function ovTask(td, row, docs) {
+  const text = td?.task ?? row?.task;   // the model's first 600 characters until the whole row comes
+  if (text == null) return ovHead('Task') + `<div class="empty-note">${td === undefined ? 'loading…' : 'no longer in the queue'}</div>`;
+  const { html, adds, queued } = taskTextHtml(text, docs), on = td?.runs_on || row?.runs_on;
+  const right = [queued ? 'queued ' + queued : '', adds ? `${adds} addend${adds === 1 ? 'um' : 'a'}` : '', on ? 'runs on ' + modelTag(on, '') : ''].filter(Boolean).join(' · ');
+  return ovHead('Task', esc(right)) + `<div class="md ovtask">${html}${td ? '' : '<p class="ovcut">the rest is on its way…</p>'}</div>`;
+}
+function ovState(s, td, row, docs, n, now) {
+  const text = td?.state ?? row?.state;
+  if (!text) return '';
+  const w = s.tokens?.rows?.[n]?.last;   // its latest State write, from the transcripts
+  const html = String(text).replace(/<br\s*\/?>/gi, '\n').split(/\n+/).map(x => x.trim()).filter(Boolean).map(x => `<p>${mdInline(x, null)}</p>`).join('');
+  return ovHead('State', w ? 'written ' + whenHM(w[0], now) : '') + `<div class="md ovstate">${linkDocs(html, docs)}</div>`;
+}
+// where its status file says it stands (Progress, as the Agent tab picks it), whole: the view is for reading (the
+// whole file is its own tab)
+function ovProgress(R, d) {
+  const i = (d?.docs || []).findIndex(x => x.kind === 'status');
+  if (i < 0) return '';
+  const doc = d.docs[i], c = curSection(doc), at = c.h ? ` data-find="${esc(mdPlain(c.h))}"` : '';
+  return ovHead('Progress', `<button class="doclink" data-rddoc="${i}"${at} data-tip="${esc(doc.path)}: read it here">${esc(docShort(doc.path))}</button> · updated ${whenHM(doc.mtime, S.model.now)}`)
+    + (c.h ? `<div class="ovsub">${mdInline(c.h, null)}</div>` : '') + `<div class="md ovdoc">${c.html}</div>`;
+}
+// the outcome of its notes (the parts the Agent tab opens first), whole, and their pictures; the whole notes are the
+// Notes tab (the user, 2026-12-04: "'show all of the outcome', remove it, make the content default expanded. also,
+// maybe remove the 'read the notes', since it is in the tab")
+function ovNotes(R, d, s) {
+  const i = (d?.docs || []).findIndex(x => x.kind === 'notes');
+  if (i < 0) return '';
+  const doc = d.docs[i], p = mdDoc(d, doc), pics = d.pics || [];
+  const body = p.secs.filter(x => x.def).map(x => `<div class="ovsub">${mdInline(x.h, null)}</div>${x.html}`).join('');
+  const src = x => `/api/notes-pic?s=${encodeURIComponent(s.id)}&n=${R.n}&i=${x.i}`;
+  return ovHead('Notes', `<button class="doclink" data-rddoc="${i}" data-tip="Read all of ${esc(doc.name)}">${esc(doc.name)}</button> · updated ${whenHM(doc.mtime, S.model.now)}`)
+    + (pics.length ? `<div class="rdpics ovpics">${pics.slice(0, 8).map(x => `<button class="thumb" data-pic="${x.i}" data-tip="${esc(x.refs[0])} · ${kbn(x.size)}"><img src="${src(x)}" alt="" loading="lazy"><span>${esc(x.name)}</span></button>`).join('')}${pics.length > 8 ? `<button class="linkbtn more" data-rddoc="${i}">+${pics.length - 8} more</button>` : ''}</div>` : '')
+    + (body ? `<div class="md ovdoc">${body}</div>` : '');
+}
+function ovStatus(s, n, row, st, td, now) {
+  const w = s.wts || {}, open = row && !row.hist ? row : null, g = row?.group || td?.pri, kv = [];
+  let big = st ? `<span class="rst c-${st.rc}">${icon(st.ri)}${st.html}</span>` : readerStatus(s, n).replace('class="rds ', 'class="');
+  if (row?.hist?.why) {   // why it closed: the user's words, or the reason, a task it went into a link to that task
+    const to = !row.hist.ok && row.hist.why.match(/^(.*?)\b((?:folded into|superseded by|moved to)\s+#?(\d{1,4}))\b(.*)$/i);
+    big += `<div class="ovwhy">${row.hist.ok ? `the user: “${esc(row.hist.why)}”` : to ? `${esc(to[1])}<button class="doclink" data-ovopen="${to[3]}" data-tip="Open task ${to[3]}">${esc(to[2])}</button>${esc(to[4])}` : esc(row.hist.why)}</div>`;
+  }
+  if (g) {
+    const gh = open && w.groups?.[g] ? groupHead(w, g) : null, lt = open && w.groups?.[g] ? limitTag(w, g) : null;   // a closed task's table now says nothing of it
+    kv.push(['Table', `<span class="c-${GROUPCOL[g] || 'slate'} ovg">${esc(g)}</span>${gh ? ' · ' + esc(gh.text) : ''}${lt ? ' · ' + esc(lt.text) : ''}`]);
+  }
+  const on = open?.runs_on || td?.runs_on;
+  if (on) kv.push(['Runs on', esc(modelTag(on, ''))]);
+  if (open?.held) kv.push(['Held', `${esc(g)} starts nothing new (its max is 0)`]);
+  else if (open?.kind === 'queued') {
+    const q = (w.groups[g] || []).filter(r => r.kind === 'queued' && !r.held), i = q.findIndex(r => r.n === n);
+    if (i >= 0) kv.push(['In line', i === 0 ? `next in ${esc(g)}` : `${i} ahead of it in ${esc(g)}`]);
+  }
+  const run = st?.run;
+  if (run?.born && open && open.kind !== 'queued') {
+    const end = open.kind === 'active' || !run.last_ts ? null : run.last_ts;
+    kv.push(['Worked', `${whenHM(run.born, now)}–${end ? whenHM(end, now) : 'now'} · <b>${dur((end || now) - run.born)}</b>`]);
+  }
+  if (st?.a) {
+    const mine = heldBy(w, st.a.id);
+    if (mine.length) kv.push(['Window', `${icon('i-lock')} ${holdsText(w, mine)} · ${dur(now - heldSince(w, mine))}`]);
+  }
+  if (open && RE_TO_REVIEW_ROW.test(open.status)) kv.push(['Review', 'done: waits for the lead\'s review']);
+  if (td?.acc && !row?.hist) kv.push([/^n\/a/i.test(td.acc) ? 'Closed' : 'Accepted', esc(td.acc)]);
+  return ovHead('Status') + `<div class="ovbig">${big}</div>` + (kv.length ? `<div class="ovkv">${kv.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>` : '');
+}
+// its agents at work now: its own, then the helpers working for it (as the WTS row lists them); a name shows it on the graph
+function ovNow(s, n, row, a, now) {
+  const crew = (crewOf(s).byTask.get(n) || []).map(c => c.a).filter(c => !c.finished && c.id !== a?.id);
+  const live = [a && !a.finished ? a : null, ...crew].filter(Boolean);
+  if (!live.length) return '';
+  return ovHead('At work now', live.length > 1 ? `${live.length} agents` : '') + live.map(x => {
+    const [ai, ac] = stLook(x.state), am = markOf(x), pct = x.ctx_max ? x.ctx / x.ctx_max : 0;
+    const col = x === a ? GROUPCOL[row?.group] || 'slate' : roleCol(x.role);
+    const fm = isFable(x.model) ? `<span class="fmark" data-tip="${esc(`f: runs on ${modelName(x.model)}`)}">f</span>` : '';
+    const meta = [modelName(x.model), x.born ? 'started ' + whenHM(x.born, now) : '', 'active ' + ago(x.last_ts, now),
+      pct ? `context ${Math.round(pct * 100)}%` : '', x.tokens?.v ? tfmt(x.tokens.v[3]) + ' out' : ''].filter(Boolean).join(' · ');
+    return `<div class="ovag"><div class="ovagh"><button class="linkbtn nm c-${col}" data-ovsel="${esc(x.id)}" data-tip="Show ${esc(x.label)} on the graph">${esc(x.label)}</button>${fm}`
+      + `<span class="${am ? 'mk s-' + am : 'c-' + ac} ovst">${icon(am ? MARK[am] : ai)}<span>${esc(x.state.label)}</span></span></div>`
+      + (x.state.detail ? `<div class="ovdet">${esc(x.state.detail)}</div>` : '') + `<div class="ovmeta">${esc(meta)}</div>`
+      + (x.said ? `<div class="ovsaid">${esc(x.said)}</div>` : '') + '</div>';
+  }).join('');
+}
+// every agent it had, newest first: when each ran, how it ended, its last word to the lead
+function ovTeam(td, row, a, now) {
+  const team = td?.team;
+  if (!team?.length) return '';
+  const own = team.filter(x => x.own).length;
+  return ovHead(`Agents · ${team.length}`, own && own < team.length ? `${own} its own · ${team.length - own} helping` : '')
+    + '<div class="team ovteam">' + team.map(x => teamRow(x, a?.id, row?.group || td?.pri, now, 'data-ovsel')).join('') + '</div>';
+}
+function ovTokens(s, n) {
+  const t = s.tokens?.tasks?.[n];
+  if (!t?.v) return '';
+  return ovHead('Tokens', `${t.agents} agent${t.agents === 1 ? '' : 's'}`) + `<div class="ovtok">`
+    + TOKKINDS.map(([k, name]) => `<span data-tip="${esc(name + ': ' + exact(tokOf(t.v, k)))}"><small>${name}</small><b>${tfmt(tokOf(t.v, k))}</b></span>`).join('') + '</div>';
+}
+// the Overview's parts, each in its column: [{ k, col, html }]
+function ovParts(s, R, d, td) {
+  const now = S.model.now, n = R.n, row = anyRow(s, n), open = row && !row.hist ? row : null;
+  const st = open ? rowState(s, open, now) : null, docs = d?.docs || [], parts = [];
+  const put = (k, col, html) => { if (html) parts.push({ k, col, html }); };
+  put('task', 'l', ovTask(td, open, docs));
+  put('state', 'l', ovState(s, td, open, docs, n, now));
+  put('prog', 'l', ovProgress(R, d));
+  put('notes', 'l', ovNotes(R, d, s));
+  put('status', 'r', ovStatus(s, n, row, st, td, now));
+  put('now', 'r', ovNow(s, n, open, st?.a, now));
+  put('team', 'r', ovTeam(td, row, st?.a, now));
+  put('tokens', 'r', ovTokens(s, n));
+  return parts;
+}
+function overviewHtml(s, R, d, td) {
+  const parts = ovParts(s, R, d, td);
+  S.ovSecs = { key: R.sid + '/' + R.n + ':' + parts.map(p => p.k).join(','), parts: new Map(parts.map(p => [p.k, p.html])) };
+  const col = c => parts.filter(p => p.col === c).map(p => `<section class="ovs" data-ov="${p.k}">${p.html}</section>`).join('');
+  return `<div class="ovcol ovl">${col('l')}</div><div class="ovcol ovr">${col('r')}</div>`;
+}
+// the Overview kept up with the task: only the parts that changed are drawn again, a part you are selecting text in later
+function syncOverview(el, s, R, d, td) {
+  const body = el.querySelector('.rdbody.ov');
+  if (!body) return;
+  const parts = ovParts(s, R, d, td), old = S.ovSecs;
+  if (!old || old.key !== R.sid + '/' + R.n + ':' + parts.map(p => p.k).join(',')) {   // a part came or went: all of it again, at the same place
+    const top = body.scrollTop;
+    body.innerHTML = overviewHtml(s, R, d, td); fillBars(body); body.scrollTop = top;
+    return;
+  }
+  const sel = getSelection();
+  for (const p of parts) {
+    if (old.parts.get(p.k) === p.html) continue;
+    const sec = body.querySelector(`[data-ov="${p.k}"]`);
+    if (!sec || (sel && !sel.isCollapsed && sec.contains(sel.anchorNode))) continue;
+    sec.innerHTML = p.html; fillBars(sec); old.parts.set(p.k, p.html);
+  }
 }
 
 // ---- the Task section's whole State (the row's first 300 characters ride in the model; the whole comes with the
@@ -2700,24 +3027,26 @@ function stateHtml(id, text) {
   return `<div class="tstate${open || !long ? '' : ' clamp3'}">${dimPaths(esc(text))}</div>`
     + (long ? `<button class="linkbtn more" data-fold="tstate" data-k="m-tstate">${open ? 'less' : 'the whole State'}</button>` : '');
 }
+// one agent a task had: when it ran, how long, how it ended (its last word to the lead under it). sel: the attribute
+// its name's button carries (the Agent tab selects it; the task view closes and shows it on the graph)
+function teamRow(x, id, group, now, sel = 'data-select') {
+  const col = x.own ? GROUPCOL[group] || 'slate' : ROLECOL.helper;
+  const t1 = x.live ? now : x.last || x.first, end = x.live ? x.state || 'at work' : x.stopped ? 'stopped by you'
+    : x.end?.kind === 'handback' ? 'handed back' : x.done ? 'finished' : x.state || 'ended';
+  const when = whenHM(x.first, now) + (x.live ? '' : '–' + (sameDay(x.first, t1) ? hhmm(t1) : whenHM(t1, now)));
+  const tip = [x.desc, [modelName(x.model), x.replies ? x.replies + ' replies' : '', x.out ? tfmt(x.out) + ' out' : ''].filter(Boolean).join(' · '),
+    x.ctx ? `its context at its last reply: ${kfmt(x.ctx)}` : '', x.end ? `${x.end.kind === 'handback' ? 'its hand-back' : 'its last word to the lead'}, ${whenHM(x.end.t, now)}: ${x.end.text}` : '',
+    x.shown ? 'click: show it' : 'no longer in view'].filter(Boolean).join('\n');
+  const nm = x.shown ? `<button class="linkbtn nm c-${col}" ${sel}="${esc(x.id)}">${esc(x.name)}</button>` : `<span class="nm c-${col}">${esc(x.name)}</span>`;
+  return `<div class="tmrow${x.id === id ? ' me' : ''}${x.live ? ' live' : ''}" data-tip="${esc(tip)}">${nm}<span class="tw">${when}</span><span class="td">${dur(t1 - x.first)}</span>`
+    + `<span class="te">${esc(end)}${x.ctx ? ' · ' + kfmt(x.ctx) : ''}</span>${x.end && !x.live ? `<span class="tn">${esc(x.end.text)}</span>` : ''}</div>`;
+}
 function teamHtml(id, team, row, now) {
   if (!team || team.length < 2) return '';          // itself alone: nothing to list
   const open = isOpen(id, 'team', true), all = isOpen(id, 'team-all', false), own = team.filter(x => x.own).length;
   let h = foldBtn('team', open, `Agents · ${team.length}`, own && own < team.length ? `${own} its own · ${team.length - own} helping` : '');
   if (!open) return h;
-  const col = x => x.own ? GROUPCOL[row.group] || 'slate' : ROLECOL.helper;
-  const rowOf = x => {
-    const t1 = x.live ? now : x.last || x.first, end = x.live ? x.state || 'at work' : x.stopped ? 'stopped by you'
-      : x.end?.kind === 'handback' ? 'handed back' : x.done ? 'finished' : x.state || 'ended';
-    const when = whenHM(x.first, now) + (x.live ? '' : '–' + (sameDay(x.first, t1) ? hhmm(t1) : whenHM(t1, now)));
-    const tip = [x.desc, [modelName(x.model), x.replies ? x.replies + ' replies' : '', x.out ? tfmt(x.out) + ' out' : ''].filter(Boolean).join(' · '),
-      x.ctx ? `its context at its last reply: ${kfmt(x.ctx)}` : '', x.end ? `${x.end.kind === 'handback' ? 'its hand-back' : 'its last word to the lead'}, ${whenHM(x.end.t, now)}: ${x.end.text}` : '',
-      x.shown ? 'click: show it' : 'no longer in view'].filter(Boolean).join('\n');
-    const nm = x.shown ? `<button class="linkbtn nm c-${col(x)}" data-select="${esc(x.id)}">${esc(x.name)}</button>` : `<span class="nm c-${col(x)}">${esc(x.name)}</span>`;
-    return `<div class="tmrow${x.id === id ? ' me' : ''}${x.live ? ' live' : ''}" data-tip="${esc(tip)}">${nm}<span class="tw">${when}</span><span class="td">${dur(t1 - x.first)}</span>`
-      + `<span class="te">${esc(end)}${x.ctx ? ' · ' + kfmt(x.ctx) : ''}</span>${x.end && !x.live ? `<span class="tn">${esc(x.end.text)}</span>` : ''}</div>`;
-  };
-  h += '<div class="team">' + (all ? team : team.slice(0, 6)).map(rowOf).join('') + '</div>';
+  h += '<div class="team">' + (all ? team : team.slice(0, 6)).map(x => teamRow(x, id, row.group, now)).join('') + '</div>';
   if (team.length > 6) h += `<button class="linkbtn more" data-fold="team-all" data-k="m-team">${all ? 'the newest 6' : `+${team.length - 6} more`}</button>`;
   return h;
 }
@@ -2804,7 +3133,7 @@ function agentPanel(s, id) {
   const context = () => secH('ctx', 'Context') + pbar(pct, lvl)
     + `<div class="ctxl"><span>${n.ctx ? kfmt(n.ctx) + ' / ' + kfmt(n.ctx_max) + ' · ' + Math.round(pct * 100) + '%' : 'not known yet'}${(n.compactions || []).length ? ' · compacted ' + n.compactions.length + '×' : ''}</span>${out}</div>`;
   const mine = d?.task_n === tn;   // the detail is of this task (it may lag a moment behind a new selection)
-  const task = () => row ? secH('task', 'Task') + `<div class="taskcell${fin ? ' one' : ''}"><b>${row.n}</b> <span class="pmeta">${esc(row.group)}</span> ${esc(row.title)}${fin ? '' : (x => `<div class="pmeta rst c-${x.rc}">${icon(x.ri)}${x.html}</div>`)(rowState(s, row, now))}`
+  const task = () => row ? secH('task', 'Task') + `<div class="taskcell${fin ? ' one' : ''}"><button class="linkbtn tnum" data-task="${row.n}" data-tip="Task ${row.n}: its whole text, its agents and documents, over the graph">${row.n}</button> <span class="pmeta">${esc(row.group)}</span> ${esc(row.title)}${fin ? '' : (x => `<div class="pmeta rst c-${x.rc}">${icon(x.ri)}${x.html}</div>`)(rowState(s, row, now))}`
     + stateHtml(aid, mine ? d.task_state : null) + '</div>' + teamHtml(aid, mine ? d.team : null, row, now) : '';
   const progress = () => progressHtml(s, n, aid, now);
   const brief = () => textFold(aid, 'brief', `Brief${d?.brief?.t ? ' · ' + hhmm(d.brief.t) : ''}`, d?.brief, false, true);
@@ -2979,6 +3308,18 @@ const syncBreath = root => { const at = `-${(Date.now() / 1000 % BREATH_S).toFix
 function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was last written, if known
   // a queued row in a table whose max is 0 (this session's limit): held like a paused one, not next in line
   if (r.held) return { ri: ROWKIND.paused[0], rc: ROWKIND.paused[1], html: '<span class="sr">queued, </span>held · max 0' };
+  // a queued row: "queued 12/4 21:40", when it last joined the line (the user, 2026-12-04: "462 should shown "queued
+  // date/time""): the date and time its State gives ("queued (the restart hold is over, 2026-12-04 21:40; …)"), else
+  // when the user queued it (its Task cell's "Queued by the user (2026-12-04 10:28):"); the State's words in the tip
+  if (r.kind === 'queued') {
+    const at = String(r.state || '').match(/(\d{4})-(\d\d)-(\d\d)(?:[ T,]+(\d{1,2}:\d\d))?/)
+      || String(r.task || '').match(/^\s*(?:Queued|PUSHED|PUSH OVERRIDE)[^(:]*\((\d{4})-(\d\d)-(\d\d)(?: (\d{1,2}:\d\d))?\)/i);
+    if (at) {
+      const [ri, rc] = ROWKIND.queued || ROWKIND.other;
+      // the word goes: the ≡ icon and the near-white say queued (the user, 2026-12-04: "remove the text")
+      return { ri, rc, html: `<span class="sr">queued, </span>${+at[2]}/${+at[3]}${at[4] ? ' ' + at[4] : ''}` };
+    }
+  }
   const [ri, rc] = r.kind === 'parked' && /waiting for the window/i.test(r.status) ? STATUS.waiting_window : ROWKIND[r.kind] || ROWKIND.other;
   const [head0, ...extra] = String(r.status).replace(/^[⏩⏳✋✅⛔❓💤■🔍\s]+/u, '').split(' · ');
   // a done row the lead has not reviewed reads "🔍 to review 21:44" (queue.py, 2026-11-18): a done row, its eye mark kept
@@ -2986,7 +3327,15 @@ function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was la
   if (toReview && !extra.includes('to review')) extra.push('to review');
   const RE_HM = /\b([01]?\d|2[0-3]):[0-5]\d\b/, tail = extra.length ? ' · ' + extra.join(' · ') : '';
   let tm = head.match(RE_HM);
-  const lead = tm ? head.slice(0, tm.index).trim() : '', rest = tm ? head.slice(tm.index + tm[0].length) : '';
+  let lead = tm ? head.slice(0, tm.index).trim() : '', day = null;
+  const rest = tm ? head.slice(tm.index + tm[0].length) : '';
+  // a State that gives its date before the time ("done 2026-12-04 19:25: …", as some agents write it): that exact day,
+  // and the word before it read as usual (until 2026-12-04 such a row showed its words as written, not as pills)
+  const dm = lead.match(/(?:^|\s)(\d{4})-(\d\d)-(\d\d)$/);
+  if (dm) {
+    const [hh, mm] = tm[0].split(':').map(Number);
+    lead = lead.slice(0, dm.index).trim(); day = new Date(+dm[1], dm[2] - 1, +dm[3], hh, mm) / 1000;
+  }
   // queue.py cuts a long head ("in progress (hp183 with adv183, started 2..."): its time is then in the full State's head
   if (!tm && r.kind === 'active') tm = String(r.state || '').split(/:\s/)[0].match(RE_HM);
   let html = esc(head + tail), sr = '', two = null;
@@ -2997,7 +3346,7 @@ function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was la
     html = `${whenHM(run.born, now)} · <b>${dur(now - run.born)}</b>` + esc(tail);
     two = { l1: whenMD(run.born), l2: `<b>${dur(now - run.born)}</b>`, extra };
   } else if (tm && LIVEKIND.includes(r.kind)) {
-    const at = atHM(tm[0], wrote, now), took = `${whenHM(at, now)} · <b>${dur(now - at)}</b>`, l2 = `<b>${dur(now - at)}</b>`;
+    const at = day ?? atHM(tm[0], wrote, now), took = `${whenHM(at, now)} · <b>${dur(now - at)}</b>`, l2 = `<b>${dur(now - at)}</b>`;
     // a word its own icon already says goes (in progress ▶, paused ⏸, needs the user ?); one an icon shares stays (parked)
     const said = r.kind === 'active' || (r.kind === 'paused' && /^paused$/i.test(lead)) || (r.kind === 'asks' && /^needs the user$/i.test(lead));
     if (r.kind === 'active') { sr = '<span class="sr">in progress, started </span>'; html = took + esc(tail); two = { l1: whenMD(at), l2, extra }; }
@@ -3006,21 +3355,32 @@ function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was la
       html = esc(lead ? lead + ' ' : '') + took + esc(tail);
       // its word goes from the first pill (its colour and icon say it; the tip keeps it), so the first pills keep one width
       two = { l1: whenMD(at), l2, extra, sr: lead ? `<span class="sr">${esc(lead)} since </span>` : '' };
-    } else if (/^[a-z ]*$/i.test(lead) && /^\s*\(/.test(rest)) {
-      // a note after the time ("paused 22:03 (owner, 2026-11-17: tokens low"): the two pills as usual, the note in the
-      // tip (the whole status), so one row's note widens no chip (the user, 2026-11-17)
-      two = { l1: whenMD(at), l2, extra, sr: `<span class="sr">${esc(lead + ' ' + rest.trim())}, since </span>` };
+    } else if (/^[a-z ]*$/i.test(lead) && /^\s*[(:;,]/.test(rest)) {
+      // a note after the time ("paused 22:03 (owner, 2026-11-17: tokens low", "waiting 21:25: for task 418"): the two
+      // pills as usual, the note in the tip (the whole status), so one row's note widens no chip (the user, 2026-11-17;
+      // the colon form showed its words as written until 2026-12-04)
+      html = esc(lead ? lead + ' ' : '') + took + esc(tail);
+      two = { l1: whenMD(at), l2, extra, sr: `<span class="sr">${esc(lead + ' ' + rest.replace(/^\s*:\s*/, ': ').trim())}, since </span>` };
     }
   } else if (tm && r.kind === 'done' && /^done$/i.test(lead)) {
     sr = '<span class="sr">done at </span>';
     const near = wrote ?? run?.last_ts;
-    if (near == null) { html = esc(tm[0] + rest + tail); two = { l1: esc(tm[0] + rest), l2: '', extra }; }   // nothing tells its day: the time stays as written
+    if (near == null && day == null) { html = esc(tm[0] + rest + tail); two = { l1: esc(tm[0] + rest), l2: '', extra }; }   // nothing tells its day: the time stays as written
     else {
       // from the run's start to its last step, or to the row's "done" if that came first (a lead may mark it later)
-      const at = atHM(tm[0], near, now), end = Math.min(at, run?.last_ts || Infinity), spent = run?.born && end > run.born ? end - run.born : 0;
+      const at = day ?? atHM(tm[0], near, now), end = Math.min(at, run?.last_ts || Infinity), spent = run?.born && end > run.born ? end - run.born : 0;
       html = whenHM(at, now) + (spent ? ` · <b>${dur(spent)}</b>` : '') + esc(rest + tail);
       two = { l1: whenMD(at) + esc(rest), l2: spent ? `<b>${dur(spent)}</b>` : '', extra };
     }
+  }
+  // a date and no time ("on hold 2026-12-04: …"): the date as the times are shown, month/day with no year (the user,
+  // 2026-12-04: "the date no need to show the year"), its words kept in the pill ("on hold 12/4": "don't remove the on
+  // hold text, else it has a huge empty space")
+  const dd = !tm && head.match(/^(.*?)\s*\b(\d{4})-(\d\d)-(\d\d)\b(.*)$/);
+  if (dd) {
+    const text = `${dd[1].trim() ? dd[1].trim() + ' ' : ''}${+dd[3]}/${+dd[4]}${dd[5]}`;
+    html = esc(text) + esc(tail);
+    if (LIVEKIND.includes(r.kind) || r.kind === 'done') two = { l1: esc(text), l2: '', extra, sr: '' };
   }
   return { ri, rc, html: sr + html, two: two && Object.assign({ sr }, two) };
 }
@@ -3139,13 +3499,19 @@ function wtsPanel(s) {
       // a status on two lines breaks between its parts only ("11/14 23:42 · 1h 53m · to review"), never inside one
       const stHtml = st0.replace(/(^|>)([^<]+)/g, (m, gt, t) => gt + t.replace(/(?<!·) (?!·)/g, ' '));
       const live = LIVEKIND.includes(r.kind);   // in progress, paused or asking: these get a filled pill and an edge bar
-      const pk = live ? ' pill' : r.kind === 'done' ? ' pill ring' : '';
-      const stTip = esc(r.status + (['done', 'active'].includes(r.kind) && run?.born ? `\n${a && !run.agent ? 'its agent ' + a.label : 'worked on'}: ${whenHM(run.born, now)}–${run.last_ts ? whenHM(run.last_ts, now) : 'now'}` : '')
+      // queued: an outlined capsule like a done row's, in its slate (the user, 2026-12-04: "please make a capsule for the "queued..."")
+      const pk = live ? ' pill' : r.kind === 'done' || r.kind === 'queued' ? ' pill ring' : '';
+      const stTip = esc((/\.\.\.$|…$/.test(r.status) && r.state ? r.state : r.status) + (['done', 'active'].includes(r.kind) && run?.born ? `\n${a && !run.agent ? 'its agent ' + a.label : 'worked on'}: ${whenHM(run.born, now)}–${run.last_ts ? whenHM(run.last_ts, now) : 'now'}` : '')
         + (a && run?.agent ? `\nits agent ${a.label} since ${whenHM(run.agent, now)} (took over)` : ''));
       const mine = a ? heldBy(w, a.id) : [], holds = mine.length > 0;   // a window's holder: red, as on the graph (lock, line, card)
-      const nb = r.notes ? `<button class="nbtn" data-notes="${r.n}" aria-label="Task ${r.n}'s notes" data-tip="Task ${r.n}'s notes · updated ${hhmm(r.notes)}">${icon('i-doc')}</button>` : '';
-      h += `<div ${r.loose ? '' : `id="row-${r.n}" `}class="wrow ${running.has(r.n) ? 'cur' : ''}${r.loose ? ' loose' : ''}${a || r.notes ? ' bound' : ''}${live ? ` live c-${rc}` : r.kind === 'done' ? ` fin c-${rc}${RE_TO_REVIEW_ROW.test(r.status) ? ' review' : ''}` : ''}${holds ? ' holds' + lkClass(mine[0]) : ''}" ${a ? `data-select="${esc(a.id)}"` : r.notes ? `data-notes="${r.n}"` : ''} data-tip="${esc(`Runs on ${r.runs_on}\n\n${r.task}`)}">
-        <span class="n">${r.loose ? '—' : r.n}${nb}</span><span class="t">${r.runs_on !== main ? `<span class="mtag">${esc(modelTag(r.runs_on, main))}</span>` : ''}${esc(r.title)}</span>${settings.wtsTwoLine && two && pk ? twoPills(two, ri, rc, pk, stTip, W) : `<span class="st2 c-${rc}${pk}" data-tip="${stTip}">${icon(ri)}<span>${stHtml}</span></span>`}`;
+      // no notes icon after the number any more: a click on the row opens the task view, its notes a tab of it (the user,
+      // 2026-12-04: "do we still need the small notebook icon after the task's ID? anyway, we can click the row")
+      // a click opens the task view (its whole text, its agents, its documents); an AG row with no number selects its agent
+      const viewing = !r.loose && S.reader?.sid === s.id && S.reader.n === r.n;
+      const act = r.loose ? (a ? `data-select="${esc(a.id)}"` : '') : `data-task="${r.n}"${a ? ` data-agent="${esc(a.id)}"` : ''} tabindex="0"`;   // Enter opens it too
+      const rtip = r.loose ? `Runs on ${r.runs_on}\n\n${r.task}` : `Runs on ${r.runs_on}\n\n${clip(r.task, 360)}\n\nclick: ${viewing ? 'close its task view' : 'the whole task, its agents and documents'}`;
+      h += `<div ${r.loose ? '' : `id="row-${r.n}" `}class="wrow ${running.has(r.n) ? 'cur' : ''}${r.loose ? ' loose' : ''}${!r.loose || a ? ' bound' : ''}${viewing ? ' viewing' : ''}${live ? ` live c-${rc}` : r.kind === 'done' ? ` fin c-${rc}${RE_TO_REVIEW_ROW.test(r.status) ? ' review' : ''}` : r.kind === 'queued' ? ` inline c-${rc}` : ''}${holds ? ' holds' + lkClass(mine[0]) : ''}" ${act} data-tip="${esc(rtip)}">
+        <span class="n">${r.loose ? '—' : r.n}</span><span class="t">${r.runs_on !== main ? `<span class="mtag">${esc(modelTag(r.runs_on, main))}</span>` : ''}${esc(r.title)}</span>${settings.wtsTwoLine && two && pk ? twoPills(two, ri, rc, pk, stTip, W) : `<span class="st2 c-${rc}${pk}" data-tip="${stTip}">${icon(ri)}<span>${stHtml}</span></span>`}`;
       // the row's agent, on a line of its own: what it is doing now. Named only when it is not the row's own agent
       // ("HP 296" under row 296 says nothing new); none for an agent that is done under a done row (the row says so)
       const quiet = a && a.state.key === 'ended' && a.state.sub === 'done' && ['done', 'closed'].includes(r.kind);
@@ -3258,9 +3624,10 @@ function historyPanel(s, w) {
     // "folded into 312", "superseded by 299": the other row is a link (in its table, or here)
     const to = !r.ok && (r.why || '').match(/^(.*?)\b((?:folded into|superseded by|moved to)\s+#?(\d{1,4}))\b(.*)$/i);
     const why = r.ok ? '' : to ? `${esc(to[1])}<a data-jumprow="${to[3]}">${esc(to[2])}</a>${esc(to[4])}` : esc(r.why || 'n/a');
+    const viewing = S.reader?.sid === s.id && S.reader.n === r.n;
     const tip = (r.ok ? `Accepted${stamp(r) ? ' ' + stamp(r) : ''}${r.why ? `\nthe user: "${r.why}"` : ''}`
-      : `Closed (n/a)${stamp(r) ? ' ' + stamp(r) : ''}${r.why ? ': ' + r.why : ''}`) + (r.notes ? '\nclick: its notes' : '') + `\nreopen ${r.n}: back in its table`;
-    h += `<div class="hrow${r.notes ? ' bound' : ''}" id="row-${r.n}"${r.notes ? ` data-notes="${r.n}"` : ''} data-tip="${esc(tip)}">`
+      : `Closed (n/a)${stamp(r) ? ' ' + stamp(r) : ''}${r.why ? ': ' + r.why : ''}`) + `\nclick: ${viewing ? 'close its task view' : 'the whole task' + (r.notes ? ', its agents and notes' : ' and its agents')}\nreopen ${r.n}: back in its table`;
+    h += `<div class="hrow bound${viewing ? ' viewing' : ''}" id="row-${r.n}" data-task="${r.n}" tabindex="0" data-tip="${esc(tip)}">`
       + `<span class="hs c-${r.ok ? 'green' : 'slate'}">${icon(r.ok ? 'i-done' : 'i-x')}</span><span class="n">${r.n}</span>`
       + `<span class="hg c-${GROUPCOL[r.pri] || 'slate'}">${esc(r.pri)}</span><span class="t">${esc(r.title)}</span>`
       + `<span class="hw">${why}</span><span class="ht">${esc(r.time || '')}</span></div>`;
@@ -3527,7 +3894,9 @@ $('panel').addEventListener('click', e => {
     if (k.dataset.tktab) S.tab = 'tokens';
     return renderPanel();
   }
-  if (e.target.closest('.crew.fin')) return;   // a row's finished helpers: a summary, not its agent (the row's select)
+  if (e.target.closest('.wrow.loose .crew.fin')) return;   // an AG row's finished helpers: a summary, not its agent (the row's select)
+  const tk = e.target.closest('[data-select],[data-task]');   // a row, or a task's number: its task view (a helper's line: that helper)
+  if (tk?.dataset.task) return openTaskRow(+tk.dataset.task, tk.dataset.agent);
   const t = e.target.closest('[data-select],[data-dismiss],[data-snooze],[data-jump]');
   if (!t) return;
   if (t.dataset.jump) {
@@ -3538,14 +3907,22 @@ $('panel').addEventListener('click', e => {
   if (t.dataset.dismiss) { dismissed[t.dataset.dismiss] = 1e12; store.set('ccprobe.dismissed', dismissed); return render(); }
   if (t.dataset.snooze) { dismissed[t.dataset.snooze] = Date.now() / 1000 + 3600; store.set('ccprobe.dismissed', dismissed); return render(); }
   if (t.dataset.sid && t.dataset.sid !== S.sid) selectSession(t.dataset.sid);
-  unhideAgents([t.dataset.select]);   // asked to see it: put it back on the diagram
-  if ((cur()?.agents || []).find(a => a.id === t.dataset.select)?.finished) S.expandFinished = true;   // unfold them
-  S.sel = t.dataset.select;
+  showAgent(t.dataset.select);
+});
+// a WTS or History row with the keyboard: Enter or Space opens its task view, as a click does
+$('panel').addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.wrow[data-task], .hrow[data-task]')) { e.preventDefault(); openTaskRow(+e.target.dataset.task, e.target.dataset.agent); }
+});
+// an agent asked for (a click on its name): selected, back on the diagram if it was hidden or folded away, and flashed
+function showAgent(id) {
+  unhideAgents([id]);   // asked to see it: put it back on the diagram
+  if ((cur()?.agents || []).find(a => a.id === id)?.finished) S.expandFinished = true;   // unfold them
+  S.sel = id;
   if (!S.tab || S.tab === 'alerts') S.tab = 'agent';
   render();
   const n = S.nodes.get(S.sel);
   if (n && settings.motion !== 'off') { n.flash.classList.remove('go'); void n.flash.getBBox(); n.flash.classList.add('go'); }
-});
+}
 
 // ---- timeline ----
 const nameIn = (s, id) => id === 'lead' ? 'lead' : ((s.agents || []).find(a => a.id === id)?.label || id.slice(0, 7));

@@ -107,8 +107,14 @@ What you see:
   folded for a running one. **Read the notes** opens the whole document over the graph (the panel stays beside it):
   contents on the left, tables, the pictures the notes name (click one for full size, ← → for the others) and the
   lead's briefs as tabs. Esc closes it. On the graph, a green page badge says its task has notes:
-  click the mark, double-click the agent, or press Enter on the selected one to read them; a click elsewhere on the
-  agent still just selects.
+  click the mark to read them; double-click the agent (or press Enter on the selected one) for its task view; a click
+  elsewhere on the agent still just selects.
+- **Task view.** Click a row in the WTS tab (or History) to open its task over the graph, with the WTS tab still beside
+  it: click another row to switch, `←` `→` to step through them, the same row again or `Esc` to close; ⤢ widens it
+  over the sessions list too. Its **Overview** has the task's whole text, every addendum in its own block (the row's
+  tooltip shows only the start), its whole State, where its status file says it stands and the outcome of its notes;
+  beside them its status and times, the agents at work on it now, every agent it had, and its tokens. Its notes,
+  status file, journal and briefs are the other tabs. It follows the task live.
 - **Events tab** (key `3` when there is a queue). What happened, newest first, grouped by day, to catch up after
   being away: tasks queued, started, paused, on hold, needing you, done (how long, a notes link), reviewed, accepted;
   agents started or spawned (what for, the model), finished (their last words, how long they ran), stopped, dead,
@@ -227,7 +233,7 @@ What you see:
   auto-hide done agents, show all relationships, compact nodes, two-line WTS rows, notifications. A first visit starts
   dark, with auto-hide, all relationships and two-line rows on, motion Full (Reduced when the OS asks for less motion),
   timeline 45m.
-- **Keys:** `1`…`5` switch tabs (in the order shown: WTS first when the session has a queue) · `[` `]` switch sessions · `F` fits the graph · double-click an agent with a page mark: its notes · `Esc` closes the notes, else deselects · ⌘ or Ctrl + wheel (or a pinch) zooms and
+- **Keys:** `1`…`5` switch tabs (in the order shown: WTS first when the session has a queue) · `[` `]` switch sessions · `F` fits the graph · double-click an agent: its task view · in the task view `←` `→` step through the WTS tab's tasks · `Esc` closes the task view, else deselects · ⌘ or Ctrl + wheel (or a pinch) zooms and
   dragging pans.
 - **Panel widths:** drag the splitter on either side of the graph (or focus one and use ← →) to resize the sessions list
   or the side panel, and double-click a splitter to reset it. Both widths are remembered in this browser, and the graph

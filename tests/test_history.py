@@ -59,5 +59,41 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(wts.history(self.root)[0]["n"], 3)            # accepted now, with a time: the newest
 
 
+LONG = ("Queued by the user (2026-11-20 09:00): 'make the menu close on Esc' Meaning: " + "the menu closes. " * 60
+        + "**Addendum (the user, 2026-11-21 10:15):** also on a click outside, API_KEY=abcd1234efgh")
+
+
+@unittest.skipUnless(m is not None, "the worker skill's queue.py is not installed")
+class TaskViewTests(unittest.TestCase):
+    """The task view's whole row (/api/task): the Task cell past the model's 600 characters, every addendum kept."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.root, ".autopilot", "worker"))
+        with open(os.path.join(self.root, ".autopilot", "worker", "queue.md"), "w") as f:
+            f.write(QUEUE.replace("| 4 | AG | Queued by the user (2026-11-14 08:03): d |", f"| 4 | AG | {LONG} |")
+                    .replace("| in progress |", "| in progress 08:10: " + "step done; " * 80 + "|"))
+        wts._task_cache.clear()
+
+    def tearDown(self):
+        shutil.rmtree(self.root)
+
+    def test_the_whole_row(self):
+        d = wts.task(self.root, 4)
+        self.assertEqual((d["n"], d["pri"], d["kind"]), (4, "AG", "active"))
+        self.assertGreater(len(d["task"]), 600)
+        self.assertIn("**Addendum (the user, 2026-11-21 10:15):** also on a click outside", d["task"])   # Markdown kept
+        self.assertNotIn("abcd1234efgh", d["task"])                     # a secret is masked
+        self.assertGreater(len(d["state"]), 300)
+        self.assertEqual(d["acc"], "")
+        self.assertEqual(len(wts.read(self.root)["groups"]["AG"][0]["task"]), 600)   # the model's copy stays short
+
+    def test_a_closed_row_and_none(self):
+        d = wts.task(self.root, 3)
+        self.assertEqual((d["kind"], d["acc"]), ("closed", '✔ 2026-11-14 09:05 (the user: "3 accepted")'))
+        self.assertIsNone(wts.task(self.root, 77))                     # no such row
+        self.assertIsNone(wts.task(os.path.join(self.root, "nowhere"), 4))
+
+
 if __name__ == "__main__":
     unittest.main()

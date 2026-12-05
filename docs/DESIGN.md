@@ -278,7 +278,7 @@ is no longer checked against the queue or the worker: the Events tab and the que
   data:; style-src 'self'; script-src 'self'; connect-src 'self'`.
 - Routes: `/` (index.html), `/static/<allow-listed name>`, `/api/state` (JSON), `/api/events` (SSE), `/api/health`;
   the panel's questions, each by session and an id or task number from the model: `/api/agent`, `/api/message`,
-  `/api/steps`, `/api/feed`, `/api/history`, `/api/notes`, `/api/notes-pic` (§19, §21, §27).
+  `/api/steps`, `/api/feed`, `/api/history`, `/api/task`, `/api/notes`, `/api/notes-pic` (§19, §21, §27, §28).
   **There is no file-path endpoint.**
 - **Redaction:** before anything enters the model, `sk-ant-…`, `sk-…`, `ghp_…`, `Bearer …`, `token=…`,
   `password=…` and `Authorization:` values become `‹redacted›`. Arguments are cut to 110 chars.
@@ -810,7 +810,8 @@ task they say what was done far better than the transcript, so ccprobe shows the
 
 - **Where:** a digest in the Agent tab (the side panel is narrow: right for an outline, wrong for tables and long
   reading) and the whole document in a reader that takes the graph's place (the widest area; the panel stays beside it
-  for context; Esc gives the graph back). The WTS tab marks rows with notes, so a task whose agent is gone is reachable.
+  for context; Esc gives the graph back). The WTS tab marked rows with notes, so a task whose agent is gone is reachable (since 2026-12-04 a click on any row
+  opens its task view, the notes a tab of it, and the mark is gone).
 - **Digest:** the notes cut at their `##` headings (their headings vary: "The fix", "What changed", "Changes",
   "Results", "State", "Final state of …"). Sections that say what came out open by default: those headings, from the
   last "Final …" on; the rest one line each with their first line as a preview. Notes in parts (a later `#`, "# Redo 2")
@@ -1013,4 +1014,47 @@ task they say what was done far better than the transcript, so ccprobe shows the
   the last 150 messages opened (one not to be had is asked for again after 30 s: it may be back in view), the last 100
   messages left open. A tab left open for days does not grow.
 - **Remote:** both questions go down the SSH pipe like the others (`message`, `steps`).
+
+## 28. The task view (2026-12-04)
+
+The user: "when I click on an item in the WTS table, nothing happens. what if we do a pop up that fill quite some area
+of the screen, to describe the detail or put essential info regards the task there ... the purpose is for a better
+viewing of the detail of each task since the agent tab's display area is limited". A row had only its agent's select
+(a flash on the graph) or, with no agent, its notes or nothing; and a task's own words were nowhere whole: the model
+carries the first 600 characters of its Task cell (the median row is about 2,200, some over 8,000, with dozens of
+addenda), shown only in the row's tooltip.
+
+- **Where:** the notes reader, which already took the graph's place, became the task view: its first tab, Overview,
+  is the task; its documents (notes, status, journal, briefs) are the other tabs. It stays over the graph so the WTS
+  tab stays beside it: a click on another row shows that task, ← → (or the header's ‹ ›) step through the WTS order
+  (then History while it is open), and the open task's row is outlined. A modal over the whole page would hide the
+  table and cost a close for every task looked at. The ⤢ button (remembered) widens it over the sessions list as
+  well, in the layout's grid, and puts the timeline away while it is open. Below 1100 px it covers the window, as the
+  reader did.
+- **Opening it:** a click on a WTS or History row (Enter or Space on a focused one), anywhere but a helper's line
+  (selects that helper; the notes icon after the number went: the user, "do we still need the small notebook icon
+  after the task's ID? anyway, we can click the row"); a second click on the open one closes it. The row's agent is
+  selected too, so the graph and the Agent tab show it after. The Agent tab's task number opens it; a double-click
+  on an agent (or Enter on the selected one) opens its task at the Overview (the user: "the default is Note, not
+  overview, make it to overview"); the notes mark still opens the Notes tab. An AG row with no number still selects
+  its agent. Esc closes it.
+- **Overview, left (the task in its own words):** the whole Task cell: who queued it and when, muted; then paragraphs
+  at the labels the rows write ("Meaning:", "In plain terms (#1):", "Checked by:", "Visual task:", any one to four
+  words and a colon after a sentence's end), the label in bold; each `**Label (…):**` part (an addendum, a lead review)
+  in its own block under its label. The whole State. Progress (the status file's current part, as the Agent tab
+  picks it) and the notes' outcome (the parts the Agent tab opens first) with their pictures, both whole, no "show
+  all" (the user: "remove it, make the content default expanded"; the documents are their own tabs). A path the text
+  names that is one of the task's documents opens that tab.
+- **Overview, right (how it is going):** the status as the row shows it, its table (mode, limit), model, place in
+  line for a queued row, when it was worked on and for how long, the window it holds, waiting for review, why a
+  closed one closed ("folded into 418" opens 418). Its agents at work now (its own and the helpers working for it:
+  state, what it is doing, model, start, context, output, its last words; a name closes the view and shows it on the
+  graph). Every agent it had (`teamRow`, as the Agent tab's Agents). Its tokens.
+- **Server:** `GET /api/task?s=&n=` (n checked as 1–4 digits) returns any row, closed ones too: `wts.task` reads the
+  queue through `queue.py`'s own reader on demand (no copy kept per tick), its Task cell with Markdown kept to 64 KB,
+  its State to 8 KB, its Accepted cell, all redacted; the latest 64 asked for kept 2 s. With it `team`, the same list
+  `/api/agent` gives. A remote session's goes down its SSH pipe (`task`).
+- **Live:** the page asks again when the row moves on (status, State) or one of its agents comes or goes, else every
+  15 s. Each tick the Overview is drawn part by part and only a part that changed is replaced, never while text in it
+  is selected, so reading and copying the task's words is not disturbed by the times moving on.
 

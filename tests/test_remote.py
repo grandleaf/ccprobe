@@ -94,6 +94,15 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(hub._route("ubuntu:4123"), (r, "4123"))
         self.assertEqual(hub._route("4123"), (None, "4123"))
 
+    def test_a_task_view_asks_the_host_that_has_the_session(self):
+        r = FakeRemote("ubuntu", {"sessions": [{"id": "R1"}]})
+        r.ask = lambda op, *args: (op, args)
+        local = type("Local", (), {"task": lambda self, sid, n: ("local", sid, n)})()
+        hub = remote.Hub(local, [])
+        hub.owner = {"ubuntu:R1": (r, "R1")}
+        self.assertEqual(hub.task("ubuntu:R1", 42), ("task", ("R1", 42)))   # the far side's own id for it
+        self.assertEqual(hub.task("L1", 42), ("local", "L1", 42))
+
     def test_another_day_is_not_added_to_today(self):
         local = {"sessions": [], "alerts": [], "tokens_today": {"day": "2026-11-05", "v": [1, 1, 1, 1], "n": 1, "ready": True}}
         far = {"sessions": [], "tokens_today": {"day": "2026-11-06", "v": [9, 9, 9, 9], "n": 9, "ready": True}}

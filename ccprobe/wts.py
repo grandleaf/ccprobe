@@ -549,6 +549,35 @@ def read(root):
 
 HISTORY_SHOWN = 50      # closed rows in every update; the rest only when the page asks (one project has over 300)
 STATE_MAX = 8000        # a row's whole State, as the Agent tab's Task section shows it (the model carries its first 300)
+TASK_MAX = 64000        # a row's whole Task cell, every addendum, as the task view shows it (the model carries its first 600)
+_task_cache = {}        # (root, n) -> (time, row): the rows a task view asked for lately
+
+
+def task(root, n):
+    """Task n's whole row, for the task view (asked for only while it is open): its Task cell with every addendum
+    (Markdown kept), its whole State, its Accepted cell, its table, kind, title and model. Any row, closed ones too;
+    None when there is no queue or no such row. Read at most every 2 s per row."""
+    m = queue_module()
+    if m is None or not is_project(root):
+        return None
+    hit = _task_cache.get((root, n))
+    if hit and time.time() - hit[0] < 2:
+        return hit[1]
+    try:
+        q = m.Queue(root)
+        r = next((x for x in q.rows() if x["n"] == n), None)
+        out = None if r is None else {
+            "n": n, "pri": r["pri"], "kind": m.Queue.kind(r),
+            "title": redact(m.title_of(q, r)) if hasattr(m, "title_of") else "",
+            "runs_on": m.runs_on(q, r) if hasattr(m, "runs_on") else "",
+            "task": _clip(redact(r["task"]), TASK_MAX), "state": _clip(redact(r["state"]), STATE_MAX),
+            "acc": "" if r["acc"].strip() in ("", "-", "—") else _clip(redact(r["acc"].strip()), 600)}
+    except BaseException:    # a queue.py that fails (even by sys.exit) must not stop the server
+        out = None
+    if len(_task_cache) >= 64:
+        _task_cache.clear()
+    _task_cache[(root, n)] = (time.time(), out)
+    return out
 
 
 def _hist(h, nidx):

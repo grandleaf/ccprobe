@@ -8,6 +8,7 @@
   --b-job: #f272d6; --b-poll: #b8e34f; --b-paused: #ffd84d; --b-done: #6f9bff; --b-blender: #ea7600;
   --cyan: #5cc8ff; --amber: #f4b740; --violet: #b48cff; --green: #5fe0a0; --rose: #ff7a90; --slate: #8592b3; --red: #ff5d5d; --indigo: #8aa2ff; --mauve: #c9a3c6; --teal: #2fd8c8;
   --win2: #ff8a3d; --win3: #f2c230;   /* window slots 2 and 3: the holder's lock, line and card (slot 1 is red) */
+  --queued: #dfe6f7;   /* a queued row's capsule and bar: near-white, no colour yet (the user, 2026-12-04, once queued and done rows took the haze: "now change the queued color to the near white") */
   --lift-shadow: 0 12px 28px rgb(0 0 0 / .55), 0 0 0 1px var(--cyan);
   --node-fill: rgb(10 15 34 / .94); --sel-tint: 18%; --halo-op: .09; --pulse: #ffffff; --star: #9fb3ff; --star-op: .45;
   --glow: drop-shadow(0 0 6px var(--c)); --card-shadow: 0 6px 24px rgb(0 0 0 / .35);
@@ -22,13 +23,14 @@
   --b-job: #b0258f; --b-poll: #4f7a00; --b-paused: #a07800; --b-done: #2f5fd0; --b-blender: #ea7600;
   --cyan: #0b74b0; --amber: #9a5f00; --violet: #6a3fc8; --green: #0f7a46; --rose: #c8325a; --slate: #5f6b88; --red: #c02626; --indigo: #3b52c4; --mauve: #8a4f86; --teal: #0b7d74;
   --win2: #e0640f; --win3: #a87f00;
+  --queued: #3a4566;
   --lift-shadow: 0 8px 24px rgb(20 30 60 / .18), 0 0 0 1px var(--cyan);
   --node-fill: #ffffff; --sel-tint: 10%; --halo-op: .06; --pulse: #ffffff; --star: #b9c3da; --star-op: .7;
   --glow: none; --card-shadow: 0 1px 2px rgb(20 30 60 / .08), 0 4px 12px rgb(20 30 60 / .06);
   --crit-bg: #fdecee; --warn-bg: #fdf4e2; --info-bg: #eaf4fb;
 }
 .c-cyan { --c: var(--cyan); } .c-amber { --c: var(--amber); } .c-violet { --c: var(--violet); } .c-green { --c: var(--green); } .c-indigo { --c: var(--indigo); } .c-mauve { --c: var(--mauve); } .c-teal { --c: var(--teal); }
-.c-rose { --c: var(--rose); } .c-slate { --c: var(--slate); } .c-red { --c: var(--red); } .c-win2 { --c: var(--win2); } .c-win3 { --c: var(--win3); }
+.c-queued { --c: var(--queued); } .c-rose { --c: var(--rose); } .c-slate { --c: var(--slate); } .c-red { --c: var(--red); } .c-win2 { --c: var(--win2); } .c-win3 { --c: var(--win3); }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -359,11 +361,20 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
   line-height: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
 .gh .lim { font-size: 11.5px; }
 .gh svg { width: 11px; height: 11px; }
-.wrow { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 6px; padding: 5px 4px; border-bottom: 1px solid var(--line); cursor: default; }
+.wrow { display: grid; grid-template-columns: 4.2ch minmax(0, 1fr) auto; gap: 6px; padding: 5px 4px; border-bottom: 1px solid var(--line); cursor: default; }
 .wrow.bound { cursor: pointer; } .wrow.bound:hover { background: var(--surface); }
-.wrow.cur { background: color-mix(in srgb, var(--amber) 8%, transparent); }
+/* the haze that marked a row the worker runs ("running N" in its state file) is on the rows that wait or are done
+   instead, so the rows at work stand clear (the user, 2026-12-04: "swap, so the queued, and completed should be the
+   foggy background") */
+/* a queued row has no haze ("try c"): only a done row's lighter one, below */
+/* a done row steps back: a lighter haze and its title in grey, so the queued rows stand apart from it (the user,
+   2026-12-04: queued "hard to separate from the complete color" ... "let's try A first") */
+.wrow.fin { background: color-mix(in srgb, var(--amber) 4%, transparent); }
+.wrow.fin .t { color: color-mix(in srgb, var(--muted) 55%, var(--text)); }   /* grey, brighter than muted (the user, 2026-12-04: twice "a little bit brighter", once the live titles took the graph's white) */
+.wrow.fin .st2 { opacity: .88; }   /* its capsules step back with it ("make the completed, its right side two capsules dim too") */
+.wrow.inline.bound:hover, .wrow.fin.bound:hover { background: var(--surface); }
 .wrow .n { color: var(--muted); }
-.wrow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wrow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); }   /* the graph's white (the user, 2026-12-04); a done row's is dimmed below */
 .wrow.open .t, .wrow.cur .t, .wrow.live .t, .wrow.loose .t { white-space: normal; }
 .wrow .st2 { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; color: var(--c); max-width: 30ch; min-width: 0; }
 .wrow .st2 > span { overflow: hidden; text-overflow: ellipsis; }   /* a long state ("queued (started and …") keeps the title in view */
@@ -377,6 +388,9 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
 /* done rows: the same bar in the pill's violet (the user, 2026-11-18: "should also put a purple color bar (same color as
    the two capsule) to indicate they have been done?"; then, of a half-strength one, "the color looks a little of dull") */
 .wrow.fin { box-shadow: inset 3px 0 0 var(--c); }
+/* queued rows: the same bar in their capsule's colour (the user, 2026-12-04: "where is the row head's color indicator") */
+.wrow.inline { box-shadow: inset 3px 0 0 var(--c); }
+.wrow.inline .n { color: var(--c); }   /* its number in its near-white, as a live row's is in its colour ("make the task ID number brighter") */
 /* done, waiting for the lead's review: the bar breathes, out 2.5 s and in 2.5 s (a breath: BREATH_S in app.js), each
    way on a sine-like ease, so it never turns suddenly */
 .wrow.fin.review { animation: revbar 2.5s cubic-bezier(.37, 0, .63, 1) infinite alternate; }
@@ -578,10 +592,6 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
 .tkpop b { color: var(--text-strong); border-top: 1px solid var(--line); padding-top: 4px; }
 
 /* ---- a task's notes: the digest in the Agent tab, the reader over the graph, the WTS notes icon ---- */
-/* the notes icon sits beside the task number, so every title starts at the same place */
-.wrow .n { display: flex; align-items: center; gap: 5px; height: 1.45em; }
-.wrow .nbtn { color: var(--muted); display: flex; }
-.wrow .nbtn svg { width: 12px; height: 12px; } .wrow .nbtn:hover { color: var(--cyan); }
 /* History: the closed rows (2026-11-14), collapsed by default */
 .gh.hist .hhead { display: inline-flex; align-items: center; gap: 8px; }
 .gh.hist .hchev { transition: transform .15s; color: var(--c); }   /* › closed, ⌄ open, as the other folds */
@@ -637,7 +647,7 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
 .reader { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--bg); container-type: inline-size; }
 .rdhead { padding: 12px 22px 0; border-bottom: 1px solid var(--line); background: var(--surface); }
 .rdt { display: flex; align-items: center; gap: 10px; }
-.rdn { color: var(--text-strong); font-weight: 600; }
+.rdn { color: var(--text-strong); font-weight: 600; white-space: nowrap; flex: none; }
 .rdg { color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 50%, var(--line2)); border-radius: 4px; padding: 0 6px; font-size: 11px; }
 .rds { color: var(--muted); }
 .rdx { margin-left: auto; }
@@ -672,6 +682,62 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
 @media (max-width: 1100px) {
   .reader { position: fixed; z-index: 50; }
 }
+/* ---- the task view (2026-12-04): the reader's header buttons, its Overview tab, the row it is open on ---- */
+.rdbtns { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
+.rdbtns .rdx { margin-left: 6px; }
+.rdnav svg { width: 14px; height: 14px; } .rdnav.prev svg { transform: scaleX(-1); }
+.rdnav[disabled] { opacity: .3; cursor: default; } .rdnav[disabled]:hover { background: none; color: var(--muted); }
+.rdwide[aria-pressed="true"] { color: var(--cyan); }
+.rdt .rds { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* wide: over the sessions list and the graph, placed in the layout's grid; the side panel (its WTS tab) stays beside it */
+.layout { position: relative; }
+.layout > .reader.wide { grid-column: 1 / 4; grid-row: 1; z-index: 15; border-right: 1px solid var(--line); }
+body.tvwide .timeline { display: none; }
+.ovwhy { margin-top: 6px; color: var(--text); font-size: 12.5px; overflow-wrap: anywhere; }
+.rdbody.ov { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 36%); gap: 26px; padding: 16px 24px 48px; }
+.ovcol { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.ovs { min-width: 0; }
+.ovh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0 0 7px; padding-bottom: 4px; border-bottom: 1px solid var(--line);
+  color: var(--muted); font-size: 10.5px; letter-spacing: 1.2px; text-transform: uppercase; }
+.ovh .fm { font-size: 11px; color: var(--muted); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ovtask, .ovstate { font-size: 13px; line-height: 1.6; max-width: 110ch; }
+.ovtask p, .ovstate p { margin: 0 0 8px; }
+.ovtask .ovq { color: var(--muted); font-size: 11.5px; margin-bottom: 4px; }
+.ovcut { color: var(--muted); font-style: italic; }
+.ovadd { margin: 12px 0 0; padding: 3px 0 1px 12px; border-left: 2px solid color-mix(in srgb, var(--amber) 60%, var(--line2)); }
+.ovadd .ovah { color: var(--amber); font-size: 11px; font-weight: 600; margin-bottom: 3px; }
+.ovadd.lead { border-left-color: color-mix(in srgb, var(--cyan) 60%, var(--line2)); } .ovadd.lead .ovah { color: var(--cyan); }
+.doclink { color: var(--cyan); text-align: left; text-decoration: underline dotted; text-underline-offset: 2px; overflow-wrap: anywhere; font-size: inherit; }
+.doclink:hover { text-decoration-style: solid; }
+.ovsub { color: var(--text-strong); font-weight: 600; margin: 4px 0 4px; }
+.ovdoc { font-size: 12.5px; line-height: 1.55; }
+.ovpics { margin: 2px 0 8px; } .ovpics .thumb { width: 150px; } .ovpics .thumb img { width: 150px; height: 88px; }
+.ovbig { font-size: 14px; color: var(--text-strong); } .ovbig .rst { --c: var(--slate); } .ovbig .rst svg { width: 14px; height: 14px; }
+.ovkv { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 4px 10px; margin-top: 10px; }
+.ovkv > :nth-child(odd) { color: var(--muted); } .ovkv svg { width: 11px; height: 11px; vertical-align: -1px; color: var(--red); }
+.ovkv b { color: var(--text-strong); font-weight: 600; } .ovg { color: var(--c); font-weight: 700; }
+.ovag { padding: 4px 0 7px; border-bottom: 1px dashed var(--line); } .ovag:last-child { border-bottom: 0; }
+.ovagh { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ovagh .nm { font-weight: 700; color: var(--c); white-space: nowrap; }
+.ovagh .ovst { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--c); }
+.ovagh .ovst.mk { color: var(--s); } .ovagh .ovst svg { width: 12px; height: 12px; flex: none; }
+.ovagh .ovst span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ovagh .fmark { flex: none; display: inline-grid; place-items: center; width: 13px; height: 13px; border: 1px solid var(--mauve); border-radius: 50%; color: var(--mauve); font-size: 9px; font-weight: 700; line-height: 1; }
+.ovdet { color: var(--text); margin-top: 2px; overflow-wrap: anywhere; }
+.ovmeta { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.ovsaid { margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line2); color: var(--text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9.5em; overflow: auto; }
+.ovteam .tmrow { font-size: 12px; } .ovteam .tmrow .tn { white-space: normal; overflow-wrap: anywhere; }
+.ovtok { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ovtok span { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.ovtok small { color: var(--muted); font-size: 10.5px; } .ovtok b { color: var(--text-strong); font-size: 14px; font-weight: 600; }
+@container (max-width: 760px) {
+  .rdbody.ov { grid-template-columns: minmax(0, 1fr); padding: 14px 16px 40px; }
+}
+/* the row whose task view is open */
+.wrow.viewing, .hrow.viewing { background: color-mix(in srgb, var(--cyan) 10%, transparent); outline: 1px solid color-mix(in srgb, var(--cyan) 55%, transparent); outline-offset: -1px; }
+.wrow.bound:hover .t, .hrow.bound:hover .t { color: var(--text-strong); }
+.taskcell .tnum { font-weight: 700; color: var(--cyan); }
+.wrow:focus-visible, .hrow:focus-visible { outline-offset: -2px; }
 .npart { margin-top: 6px; color: var(--cyan); font-size: 10.5px; letter-spacing: 1.2px; text-transform: uppercase; }
 div.npart { padding: 6px 0 2px; border-top: 1px solid var(--line2); }
 .nsec.npart .nh { color: var(--cyan); font-weight: 500; }

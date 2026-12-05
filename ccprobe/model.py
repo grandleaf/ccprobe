@@ -231,6 +231,15 @@ class Collector:
         root = self._root(sid)
         return wts_mod.notes(root, n, self.task_docs.get((root, n)) or ()) if root else None
 
+    def task(self, sid, n):
+        """Task n's whole row and every agent it had, for the task view (None when the session has no queue or no
+        such row)."""
+        root = self._root(sid)
+        d = wts_mod.task(root, n) if root else None
+        if d is None:
+            return None
+        return dict(d, team=(self.teams.get(sid) or {}).get(n))
+
     def history(self, sid):
         """Every closed row of the session's queue, newest first (None when it has no queue)."""
         root = self._root(sid)

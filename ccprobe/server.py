@@ -1,6 +1,6 @@
 """HTTP: the page, /api/state (JSON), /api/agent (one agent's panel detail), /api/message (one message's whole text),
 /api/steps (one agent's every step), /api/history (a queue's closed rows),
-/api/notes and /api/notes-pic (a task's notes and
+/api/task (a task's whole row), /api/notes and /api/notes-pic (a task's notes and
 the pictures they name, by task number and index) and /api/events (SSE). Loopback only, token-gated, no file-path endpoint."""
 import hashlib
 import hmac
@@ -148,6 +148,12 @@ def make_handler(collector, token, port, use_token=True, host=None):
             if path == "/api/history":              # every closed row (the WTS tab's History, asked for on "Show all")
                 d = collector.history(q.get("s", [""])[0])
                 return self._send(200 if d is not None else 404, "application/json", json.dumps(d))
+            if path == "/api/task":                 # a task's whole row and its agents (the task view), by number
+                n = q.get("n", [""])[0]
+                if not re.fullmatch(r"\d{1,4}", n):
+                    return self._send(400, "text/plain", "bad request\n")
+                d = collector.task(q.get("s", [""])[0], int(n))
+                return self._send(200 if d is not None else 404, "application/json", json.dumps(d, default=str))
             if path in ("/api/notes", "/api/notes-pic"):   # a task's notes, by session and task number (never a path)
                 sid, n, i = q.get("s", [""])[0], q.get("n", [""])[0], q.get("i", [""])[0]
                 if not re.fullmatch(r"\d{1,4}", n) or (path == "/api/notes-pic" and not re.fullmatch(r"\d{1,3}", i)):
