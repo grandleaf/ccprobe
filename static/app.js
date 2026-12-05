@@ -3305,6 +3305,14 @@ const RE_TO_REVIEW_ROW = /^[🔍\s]*to review\b/iu;
 // the drawing: the page's CSP drops an inline style attribute
 const BREATH_S = 5;
 const syncBreath = root => { const at = `-${(Date.now() / 1000 % BREATH_S).toFixed(2)}s`; for (const e of root.querySelectorAll('.wrow.review')) e.style.animationDelay = at; };
+// the task a queued row's State says it waits for: "starts after 201 is installed", "after task 200", "waits for 418",
+// "until HP 7 is done"; not a date ("after 2026-12-04") nor a time ("after 21:40")
+const RE_DEP = /\b(?:after|waits? for|waiting for|until|blocked by|behind)\s+(?:task\s+|tasks\s+|[HML]P\s*|#)?(\d{1,4})(?![\d/:-])/i;
+// an open row's State that says more than its status (queue.py keeps the State's head, before the first ": "): the tip
+// shows it all ("queued: group 3, starts after 201 is installed"; the user, 2026-12-04: "can we know what they are
+// waiting for")
+const moreState = r => String(r.state || '').trim().length > String(r.status || '').replace(/^[⏩⏳✋✅⛔❓💤■🔍\s]+/u, '').split(' · ')[0].trim().length + 2;
+const queuedOn = st => { const m = String(st || '').match(RE_DEP); return m ? +m[1] : null; };
 function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was last written, if known
   // a queued row in a table whose max is 0 (this session's limit): held like a paused one, not next in line
   if (r.held) return { ri: ROWKIND.paused[0], rc: ROWKIND.paused[1], html: '<span class="sr">queued, </span>held · max 0' };
@@ -3312,13 +3320,17 @@ function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was la
   // date/time""): the date and time its State gives ("queued (the restart hold is over, 2026-12-04 21:40; …)"), else
   // when the user queued it (its Task cell's "Queued by the user (2026-12-04 10:28):"); the State's words in the tip
   if (r.kind === 'queued') {
+    // the task it waits for, from its State ("queued: group 3, starts after 201 is installed", "waits for task 418"),
+    // as "→ 201" after the time (the user, 2026-12-04: "maybe do this "-> 201""); the whole State is in the tip
+    const dep = queuedOn(r.state), on = dep ? ` <span class="sr">waits for task </span><span aria-hidden="true">→</span> ${dep}` : '';
     const at = String(r.state || '').match(/(\d{4})-(\d\d)-(\d\d)(?:[ T,]+(\d{1,2}:\d\d))?/)
       || String(r.task || '').match(/^\s*(?:Queued|PUSHED|PUSH OVERRIDE)[^(:]*\((\d{4})-(\d\d)-(\d\d)(?: (\d{1,2}:\d\d))?\)/i);
     if (at) {
       const [ri, rc] = ROWKIND.queued || ROWKIND.other;
       // the word goes: the ≡ icon and the near-white say queued (the user, 2026-12-04: "remove the text")
-      return { ri, rc, html: `<span class="sr">queued, </span>${+at[2]}/${+at[3]}${at[4] ? ' ' + at[4] : ''}` };
+      return { ri, rc, html: `<span class="sr">queued, </span>${+at[2]}/${+at[3]}${at[4] ? ' ' + at[4] : ''}${on}` };
     }
+    if (dep) { const [ri, rc] = ROWKIND.queued; return { ri, rc, html: `<span class="sr">queued,</span>${on}` }; }
   }
   const [ri, rc] = r.kind === 'parked' && /waiting for the window/i.test(r.status) ? STATUS.waiting_window : ROWKIND[r.kind] || ROWKIND.other;
   const [head0, ...extra] = String(r.status).replace(/^[⏩⏳✋✅⛔❓💤■🔍\s]+/u, '').split(' · ');
@@ -3400,6 +3412,15 @@ function rowState(s, r, now) {
 }
 const GROUPCOL = { HP: ROLECOL.worker, MP: ROLECOL.mp, LP: ROLECOL.lp, AG: ROLECOL.ag };
 // the tables a queue has: AG only with a worker skill that knows it (2026-11-14)
+// what each table's two letters mean, in the tip of its jump link and its heading (the user, 2026-12-04: "when mouse
+// over, maybe show some hint so user knows what they are")
+const GROUPTIP = {
+  HP: 'HP: high priority. Short tasks the one background worker does in order, one at a time',
+  MP: 'MP: medium priority. Mid-sized tasks, each on its own agent; they go before LP',
+  LP: 'LP: low priority. Long tasks (a rebuild, a big refactor), each on its own agent',
+  AG: "AG: the lead's own agents, started outside the queue, one row each",
+  HX: 'HX: history. The closed tasks, accepted or n/a',
+};
 const groupsOf = w => ['HP', 'MP', 'LP', 'AG'].filter(g => g !== 'AG' || (w.groups || {}).AG);   // the same colours as the agents on the graph
 // a group's mode (HP: the worker's state line; MP/LP: running, desk-only or paused) as an icon and a colour
 const modeLook = t => /idle/i.test(t) ? ['i-idle', 'slate'] : /running/i.test(t) ? ['i-run', 'green'] : /paus/i.test(t) ? ['i-park', 'slate']
@@ -3475,8 +3496,8 @@ function wtsPanel(s) {
   const slots = winSlots(w);
   const since = (t, who, x) => `held by ${shortWho(who)} since ${hhmm(t, 1)} (${dur(now - (t || now))})${x ? ' · its agent ' + x : ''}`;
   const pill = (col, ic, text, tip, held) => `<span class="wpill c-${col}${held ? ' held' : ''}" data-tip="${esc(tip)}">${icon(ic)}<span>${text}</span></span>`;
-  let h = '<div class="jump">' + groupsOf(w).map(g => `<a data-jump="${g}" class="c-${GROUPCOL[g]}">${g} ${rowsOf(g).length}</a>`).join('')
-    + (w.history ? `<a data-jump="HX" class="c-mauve" data-tip="History: the closed tasks">HX ${w.history_n || 0}</a>` : '')
+  let h = '<div class="jump">' + groupsOf(w).map(g => `<a data-jump="${g}" class="c-${GROUPCOL[g]}" data-tip="${esc(GROUPTIP[g])}">${g} ${rowsOf(g).length}</a>`).join('')
+    + (w.history ? `<a data-jump="HX" class="c-mauve" data-tip="${esc(GROUPTIP.HX)}">HX ${w.history_n || 0}</a>` : '')
     + '<span class="wpills">' + slots.map((x, i) => {
       const [col, ic] = slotLook(x, i), name = slotName(w, i);
       if (!x.held) return pill(col, ic, name, `${name}${x.name ? ' (' + x.name + ')' : ''}: free${x.reserved ? ', kept for your shows: no worker takes it' : ''}`);
@@ -3500,7 +3521,7 @@ function wtsPanel(s) {
     const mixTip = runs.length > 1 ? ` data-tip="${esc(runs.map(([k, n]) => `${n} on ${k}`).join('\n'))}"` : '';
     const { text: head, tip } = groupHead(w, g, g === 'AG' ? loose.length : 0), [mi, mc] = modeLook(head);   // AG's too: running or idle (the user, 2026-11-14)
     const lt = limitTag(w, g);
-    h += `<div class="gh c-${GROUPCOL[g]}" id="g-${g}"><span class="gname">${g}</span><span class="mode c-${mc}"${tip ? ` data-tip="${esc(tip)}"` : ''}>${icon(mi)}${esc(head || '—')}</span>${lt ? `<span class="lim c-${lt.col}" data-tip="${esc(lt.tip)}">${esc(lt.text)}</span>` : ''}${main ? `<span class="gm"${mixTip}>${esc(main)}${runs.length > 1 ? ` <span class="gmx">+${runs.length - 1}</span>` : ''}</span>` : ''}</div>`;
+    h += `<div class="gh c-${GROUPCOL[g]}" id="g-${g}"><span class="gname" data-tip="${esc(GROUPTIP[g])}">${g}</span><span class="mode c-${mc}"${tip ? ` data-tip="${esc(tip)}"` : ''}>${icon(mi)}${esc(head || '—')}</span>${lt ? `<span class="lim c-${lt.col}" data-tip="${esc(lt.tip)}">${esc(lt.text)}</span>` : ''}${main ? `<span class="gm"${mixTip}>${esc(main)}${runs.length > 1 ? ` <span class="gmx">+${runs.length - 1}</span>` : ''}</span>` : ''}</div>`;
     if (!rows.length) h += '<div class="empty-note">empty</div>';
     for (const r of rows) {
       const { ri, rc, html: st0, two, a, run } = r.loose ? r.loose : rowState(s, r, now);
@@ -3509,7 +3530,7 @@ function wtsPanel(s) {
       const live = LIVEKIND.includes(r.kind);   // in progress, paused or asking: these get a filled pill and an edge bar
       // queued: an outlined capsule like a done row's, in its slate (the user, 2026-12-04: "please make a capsule for the "queued..."")
       const pk = live ? ' pill' : r.kind === 'done' || r.kind === 'queued' ? ' pill ring' : '';
-      const stTip = esc((/\.\.\.$|…$/.test(r.status) && r.state ? r.state : r.status) + (['done', 'active'].includes(r.kind) && run?.born ? `\n${a && !run.agent ? 'its agent ' + a.label : 'worked on'}: ${whenHM(run.born, now)}–${run.last_ts ? whenHM(run.last_ts, now) : 'now'}` : '')
+      const stTip = esc(((/\.\.\.$|…$/.test(r.status) || r.kind !== 'done' && moreState(r)) && r.state ? r.state : r.status) + (['done', 'active'].includes(r.kind) && run?.born ? `\n${a && !run.agent ? 'its agent ' + a.label : 'worked on'}: ${whenHM(run.born, now)}–${run.last_ts ? whenHM(run.last_ts, now) : 'now'}` : '')
         + (a && run?.agent ? `\nits agent ${a.label} since ${whenHM(run.agent, now)} (took over)` : ''));
       const mine = a ? heldBy(w, a.id) : [], holds = mine.length > 0;   // a window's holder: red, as on the graph (lock, line, card)
       // no notes icon after the number any more: a click on the row opens the task view, its notes a tab of it (the user,
@@ -3621,7 +3642,7 @@ function historyPanel(s, w) {
   if (histOpen && all?.rows && all.want !== n && !all.busy && !all.failed) setTimeout(() => loadHistory(s), 0);   // closed or reopened since (once per count: a stale reply never asks again and again)
   // HX: history's shorthand, two letters like the tables (the user, 2026-11-14)
   // the label, the count in a pill like the tables' legends, then the fold arrow (the user, 2026-11-14); all one button
-  let h = `<div class="gh hist c-mauve" id="g-HX"><button class="hhead" data-hist aria-expanded="${histOpen}" data-tip="History: the closed tasks, accepted or n/a"><span class="gname">HX</span><span class="mode">${icon('i-done')}${n} closed</span>${icon('i-chev', 'ico12 hchev')}</button></div>`;
+  let h = `<div class="gh hist c-mauve" id="g-HX"><button class="hhead" data-hist aria-expanded="${histOpen}" data-tip="${esc(GROUPTIP.HX)}"><span class="gname">HX</span><span class="mode">${icon('i-done')}${n} closed</span>${icon('i-chev', 'ico12 hchev')}</button></div>`;
   if (!histOpen) return h;
   if (!n) return h + '<div class="empty-note">nothing closed yet: an accepted or cancelled task comes here</div>';
   const rows = all?.rows || w.history, stamp = r => [r.date, r.time].filter(Boolean).join(' ');
