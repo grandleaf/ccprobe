@@ -3382,6 +3382,14 @@ function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was la
     html = esc(text) + esc(tail);
     if (LIVEKIND.includes(r.kind) || r.kind === 'done') two = { l1: esc(text), l2: '', extra, sr: '' };
   }
+  // a paused row's word goes from its pill in every form ("paused 2026-12-04", "paused for 452 21:10", "paused (owner:
+  // …)"): the ⏸ icon and the slate say it (the user, 2026-12-04: "for paused, in the capsule, maybe no need to show the
+  // text paused since we have the icon"); a screen reader still hears it, the tip keeps the State's words
+  if (r.kind === 'paused') {
+    const RE_P = /^paused\b[\s:,]*/i, said = '<span class="sr">paused, </span>';
+    if (RE_P.test(html)) { html = html.replace(RE_P, ''); if (!sr) sr = said; }
+    if (two && RE_P.test(two.l1)) { two.l1 = two.l1.replace(RE_P, ''); if (!two.sr) two.sr = said; }
+  }
   return { ri, rc, html: sr + html, two: two && Object.assign({ sr }, two) };
 }
 // a row's status everywhere it is shown (WTS, the Agent tab's Task section, the notes reader): its own agent, not the
