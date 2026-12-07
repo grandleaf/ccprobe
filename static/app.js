@@ -3578,7 +3578,10 @@ function wtsPanel(s) {
       // a click opens the task view (its whole text, its agents, its documents); an AG row with no number selects its agent
       const viewing = !r.loose && S.reader?.sid === s.id && S.reader.n === r.n;
       const act = r.loose ? (a ? `data-select="${esc(a.id)}"` : '') : `data-task="${r.n}"${a ? ` data-agent="${esc(a.id)}"` : ''} tabindex="0"`;   // Enter opens it too
-      const rtip = r.loose ? `Runs on ${r.runs_on}\n\n${r.task}` : `Runs on ${r.runs_on}\n\n${clip(r.task, 360)}\n\nclick: ${viewing ? 'close its task view' : 'the whole task, its agents and documents'}`;
+      // what it waits for leads the row's own tip too, the State whole (the user, 2026-12-06: "waiting for message is not
+      // shown on the mouse hover pop up?": the capsule's tip had it, the rest of the row did not)
+      const waits = note ? (moreState(r) && r.state ? r.state + '\n' : '') + note + '\n\n' : '';
+      const rtip = r.loose ? `Runs on ${r.runs_on}\n\n${r.task}` : `${waits}Runs on ${r.runs_on}\n\n${clip(r.task, 360)}\n\nclick: ${viewing ? 'close its task view' : 'the whole task, its agents and documents'}`;
       h += `<div ${r.loose ? '' : `id="row-${r.n}" `}class="wrow ${running.has(r.n) ? 'cur' : ''}${r.loose ? ' loose' : ''}${!r.loose || a ? ' bound' : ''}${viewing ? ' viewing' : ''}${live ? ` live c-${rc}` : r.kind === 'done' ? ` fin c-${rc}${RE_TO_REVIEW_ROW.test(r.status) ? ' review' : ''}` : r.kind === 'queued' ? ` inline c-${rc}` : ''}${holds ? ' holds' + lkClass(mine[0]) : ''}" ${act} data-tip="${esc(rtip)}">
         <span class="n">${r.loose ? '—' : r.n}</span><span class="t">${r.runs_on !== main ? `<span class="mtag">${esc(modelTag(r.runs_on, main))}</span>` : ''}${esc(r.title)}</span>${settings.wtsTwoLine && two && pk ? twoPills(two, ri, rc, pk, stTip, W) : `<span class="st2 c-${rc}${pk}" data-tip="${stTip}">${icon(ri)}<span>${stHtml}</span></span>`}`;
       // the row's agent, on a line of its own: what it is doing now. Named only when it is not the row's own agent
