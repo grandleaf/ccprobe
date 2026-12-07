@@ -2934,6 +2934,19 @@ function ovStatus(s, n, row, st, td, now) {
     const q = (w.groups[g] || []).filter(r => r.kind === 'queued' && !r.held), i = q.findIndex(r => r.n === n);
     if (i >= 0) kv.push(['In line', i === 0 ? `next in ${esc(g)}` : `${i} ahead of it in ${esc(g)}`]);
   }
+  // what it waits for, spelled out (the user, 2026-12-06: "when the mouse hover on it, or click on to show the overview,
+  // we didn't see this waiting message"): each task still in the tables, a link to it with its title and status, then
+  // the State's reason ("builds on their override, …"); or the free slot its full table lacks
+  const qw = open ? queueWait(w, open) : null;
+  if (qw?.dep) {
+    const all = Object.values(w.groups || {}).flat();
+    const why = String(open.state || '').split(/:\s+/).slice(1).join(': ').trim();   // the State's words after its head
+    kv.push(['Waits for', qw.dep.map(d => {
+      const x = all.find(r => r.n === d), xs = x && rowState(s, x, now);
+      return `<div class="ovdep"><button class="doclink" data-ovopen="${d}" data-tip="Open task ${d}">${d}</button>`
+        + (x ? ` ${esc(x.title)} <span class="rst c-${xs.rc}">${icon(xs.ri)}${xs.html}</span>` : '') + '</div>';
+    }).join('') + (why ? `<div class="ovdet">${esc(why)}</div>` : '')]);
+  } else if (qw?.full) kv.push(['Waits for', `a free slot in ${esc(g)}: ${qw.full.running} of ${qw.full.max} running${qw.next ? ' · it is next' : ''}`]);
   const run = st?.run;
   if (run?.born && open && open.kind !== 'queued') {
     const end = open.kind === 'active' || !run.last_ts ? null : run.last_ts;
@@ -3307,13 +3320,14 @@ const BREATH_S = 5;
 const syncBreath = root => { const at = `-${(Date.now() / 1000 % BREATH_S).toFixed(2)}s`; for (const e of root.querySelectorAll('.wrow.review')) e.style.animationDelay = at; };
 // the task a queued row's State says it waits for: "starts after 201 is installed", "after task 200", "waits for 418",
 // "until HP 7 is done"; not a date ("after 2026-12-04") nor a time ("after 21:40")
-const RE_DEP = /\b(?:after|waits? for|waiting for|until|blocked by|behind)\s+(?:task\s+|tasks\s+|[HML]P\s*|#)?(\d{1,4})(?![\d/:-])/i;
+const RE_DEP = /\b(?:after|waits? for|waiting for|waiting on|until|blocked by|behind)\s+((?:(?:tasks?|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d)(?:\s*(?:,|and|&|\+|or)\s*(?:(?:task|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d))*)/i;
 // an open row's State that says more than its status (queue.py keeps the State's head, before the first ": "): the tip
 // shows it all ("queued: group 3, starts after 201 is installed"; the user, 2026-12-04: "can we know what they are
 // waiting for")
 const moreState = r => String(r.state || '').trim().length > String(r.status || '').replace(/^[⏩⏳✋✅⛔❓💤■🔍\s]+/u, '').split(' · ')[0].trim().length + 2;
-const queuedOn = st => { const m = String(st || '').match(RE_DEP); return m ? +m[1] : null; };
-function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was last written, if known
+// every task the list names ("waiting for 227, 228 and 231"): [227, 228, 231]
+const queuedOn = st => { const m = String(st || '').match(RE_DEP); return m ? [...new Set(m[1].match(/\d{1,4}/g).map(Number))] : []; };
+function rowStatus(r, now, run, wrote, q) {   // wrote: when the row's State was last written, if known
   // a queued row in a table whose max is 0 (this session's limit): held like a paused one, not next in line
   if (r.held) return { ri: ROWKIND.paused[0], rc: ROWKIND.paused[1], html: '<span class="sr">queued, </span>held · max 0' };
   // a queued row: "queued 12/4 21:40", when it last joined the line (the user, 2026-12-04: "462 should shown "queued
@@ -3322,7 +3336,12 @@ function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was la
   if (r.kind === 'queued') {
     // the task it waits for, from its State ("queued: group 3, starts after 201 is installed", "waits for task 418"),
     // as "→ 201" after the time (the user, 2026-12-04: "maybe do this "-> 201""); the whole State is in the tip
-    const dep = queuedOn(r.state), on = dep ? ` <span class="sr">waits for task </span><span aria-hidden="true">→</span> ${dep}` : '';
+    // A row that waits on no open task, in a table at its max, waits for a free slot: "→ 5/5", and the first such row
+    // (the one a free slot goes to) "next → 5/5" (the user, 2026-12-04: "if a queued reqeust is waiting for the max
+    // parallel worker's quota, what will it display"). q: queueWait's {dep, full, next}
+    const arrow = '<span aria-hidden="true">→</span>', dep = q?.dep?.join(', ');
+    const on = dep ? ` <span class="sr">waits for task </span>${arrow} ${dep}`
+      : q?.full ? ` <span class="sr">waits for a free slot${q.next ? ', next in line' : ''}: </span>${q.next ? '<span aria-hidden="true">next </span>' : ''}${arrow} ${q.full.running}/${q.full.max}` : '';
     const at = String(r.state || '').match(/(\d{4})-(\d\d)-(\d\d)(?:[ T,]+(\d{1,2}:\d\d))?/)
       || String(r.task || '').match(/^\s*(?:Queued|PUSHED|PUSH OVERRIDE)[^(:]*\((\d{4})-(\d\d)-(\d\d)(?: (\d{1,2}:\d\d))?\)/i);
     if (at) {
@@ -3330,10 +3349,16 @@ function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was la
       // the word goes: the ≡ icon and the near-white say queued (the user, 2026-12-04: "remove the text")
       return { ri, rc, html: `<span class="sr">queued, </span>${+at[2]}/${+at[3]}${at[4] ? ' ' + at[4] : ''}${on}` };
     }
-    if (dep) { const [ri, rc] = ROWKIND.queued; return { ri, rc, html: `<span class="sr">queued,</span>${on}` }; }
+    if (on) { const [ri, rc] = ROWKIND.queued; return { ri, rc, html: `<span class="sr">queued,</span>${on}` }; }
   }
   const [ri, rc] = r.kind === 'parked' && /waiting for the window/i.test(r.status) ? STATUS.waiting_window : ROWKIND[r.kind] || ROWKIND.other;
   const [head0, ...extra] = String(r.status).replace(/^[⏩⏳✋✅⛔❓💤■🔍\s]+/u, '').split(' · ');
+  // a row waiting on other tasks ("waiting for 227, 228 and 231"): its ⧗ icon, then "→ 227, 228, 231", the ones still in
+  // the tables (the user, 2026-12-06: "I think it should be "wait-icon -> 227, 228""); the State's reason is in the tip
+  if (r.kind === 'parked' && q?.dep && /^waiting (?:for|on)\s+(?:tasks?\s+|[HML]P\s*|#)?\d/i.test(head0) && !/\b([01]?\d|2[0-3]):[0-5]\d\b/.test(head0)) {
+    const tail = extra.length ? ' · ' + esc(extra.join(' · ')) : '';
+    return { ri, rc, html: `<span class="sr">waiting for ${q.dep.length > 1 ? 'tasks' : 'task'} </span><span aria-hidden="true">→</span> ${q.dep.join(', ')}${tail}` };
+  }
   // a done row the lead has not reviewed reads "🔍 to review 21:44" (queue.py, 2026-11-18): a done row, its eye mark kept
   const toReview = r.kind === 'done' && /^to review\b/i.test(head0), head = toReview ? head0.replace(/^to review/i, 'done') : head0;
   if (toReview && !extra.includes('to review')) extra.push('to review');
@@ -3407,8 +3432,23 @@ function rowStatus(r, now, run, wrote) {   // wrote: when the row's State was la
 // a row's status everywhere it is shown (WTS, the Agent tab's Task section, the notes reader): its own agent, not the
 // one selected (a helper's task started before the helper did)
 function rowState(s, r, now) {
-  const a = r.agent ? (s.agents || []).find(x => x.id === r.agent) : null, run = taskRun(s, r.n, a, r.kind);
-  return Object.assign(rowStatus(r, now, run, s.tokens?.rows?.[r.n]?.last?.[0]), { a, run });
+  const a = r.agent ? (s.agents || []).find(x => x.id === r.agent) : null, run = taskRun(s, r.n, a, r.kind), q = queueWait(s.wts, r);
+  const note = q?.dep ? `waits for ${q.dep.length > 1 ? 'tasks' : 'task'} ${q.dep.join(', ')} (still in the tables)` : q?.full ? `waits for a free slot: ${q.full.running} of ${q.full.max} running${q.next ? ' · next in line' : ''}` : '';
+  return Object.assign(rowStatus(r, now, run, s.tokens?.rows?.[r.n]?.last?.[0], q), { a, run, note });
+}
+// what a queued row waits for: dep, the task its State names, while that task is still in the tables (open, or done
+// and not yet accepted: "starts after 201 is done, reviewed and installed"); else full, its table's {running, max}
+// when the table is at its max; next, the first such row in its table, the one a free slot goes to
+function queueWait(w, r) {
+  if (!w?.groups || !['queued', 'parked'].includes(r.kind) || r.held) return null;
+  const all = Object.values(w.groups).flat(), open = n => all.some(x => x.n === n && x !== r), live = st => queuedOn(st).filter(open);
+  const dep = live(r.state);
+  if (dep.length) return { dep };
+  if (r.kind !== 'queued') return null;
+  const g = Object.keys(w.groups).find(k => w.groups[k].includes(r)), l = g && w.limits?.[g];
+  if (!l || !(l.max > 0) || l.running < l.max) return null;
+  const first = w.groups[g].find(x => x.kind === 'queued' && !x.held && !live(x.state).length);
+  return { full: { running: l.running, max: l.max }, next: first === r };
 }
 const GROUPCOL = { HP: ROLECOL.worker, MP: ROLECOL.mp, LP: ROLECOL.lp, AG: ROLECOL.ag };
 // the tables a queue has: AG only with a worker skill that knows it (2026-11-14)
@@ -3524,13 +3564,13 @@ function wtsPanel(s) {
     h += `<div class="gh c-${GROUPCOL[g]}" id="g-${g}"><span class="gname" data-tip="${esc(GROUPTIP[g])}">${g}</span><span class="mode c-${mc}"${tip ? ` data-tip="${esc(tip)}"` : ''}>${icon(mi)}${esc(head || '—')}</span>${lt ? `<span class="lim c-${lt.col}" data-tip="${esc(lt.tip)}">${esc(lt.text)}</span>` : ''}${main ? `<span class="gm"${mixTip}>${esc(main)}${runs.length > 1 ? ` <span class="gmx">+${runs.length - 1}</span>` : ''}</span>` : ''}</div>`;
     if (!rows.length) h += '<div class="empty-note">empty</div>';
     for (const r of rows) {
-      const { ri, rc, html: st0, two, a, run } = r.loose ? r.loose : rowState(s, r, now);
+      const { ri, rc, html: st0, two, a, run, note } = r.loose ? r.loose : rowState(s, r, now);
       // a status on two lines breaks between its parts only ("11/14 23:42 · 1h 53m · to review"), never inside one
       const stHtml = st0.replace(/(^|>)([^<]+)/g, (m, gt, t) => gt + t.replace(/(?<!·) (?!·)/g, ' '));
       const live = LIVEKIND.includes(r.kind);   // in progress, paused or asking: these get a filled pill and an edge bar
       // queued: an outlined capsule like a done row's, in its slate (the user, 2026-12-04: "please make a capsule for the "queued..."")
       const pk = live ? ' pill' : r.kind === 'done' || r.kind === 'queued' ? ' pill ring' : '';
-      const stTip = esc(((/\.\.\.$|…$/.test(r.status) || r.kind !== 'done' && moreState(r)) && r.state ? r.state : r.status) + (['done', 'active'].includes(r.kind) && run?.born ? `\n${a && !run.agent ? 'its agent ' + a.label : 'worked on'}: ${whenHM(run.born, now)}–${run.last_ts ? whenHM(run.last_ts, now) : 'now'}` : '')
+      const stTip = esc(((/\.\.\.$|…$/.test(r.status) || r.kind !== 'done' && moreState(r)) && r.state ? r.state : r.status) + (note ? '\n' + note : '') + (['done', 'active'].includes(r.kind) && run?.born ? `\n${a && !run.agent ? 'its agent ' + a.label : 'worked on'}: ${whenHM(run.born, now)}–${run.last_ts ? whenHM(run.last_ts, now) : 'now'}` : '')
         + (a && run?.agent ? `\nits agent ${a.label} since ${whenHM(run.agent, now)} (took over)` : ''));
       const mine = a ? heldBy(w, a.id) : [], holds = mine.length > 0;   // a window's holder: red, as on the graph (lock, line, card)
       // no notes icon after the number any more: a click on the row opens the task view, its notes a tab of it (the user,

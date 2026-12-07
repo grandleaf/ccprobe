@@ -402,7 +402,7 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
    wraps in full), and a long status takes two narrower lines, which leaves the title more of the row */
 [data-wts2] .wrow:not(.open, .cur, .live, .loose) .t, [data-wts2] .hrow .t { white-space: normal; display: -webkit-box;
   -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; align-self: start; }   /* start: a taller row shows no third line */
-[data-wts2] .wrow .st2 { white-space: normal; max-width: calc(20ch + 35px); }   /* a status with no time, as two pills don't take: 20 characters beside the icon, gap, padding and border */
+[data-wts2] .wrow .st2 { white-space: normal; max-width: calc(22ch + 35px); }   /* a status with no time, as two pills don't take: 22 characters ("12/4 23:12 next → 5/5") beside the icon, gap, padding and border */
 [data-wts2] .wrow .st2 > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 [data-wts2] .wrow .st2.pill { border-radius: 9px; }
 /* the two pills of a status with a time (the user, 2026-11-15: "suggest to do two pills, one first line, one second
@@ -724,6 +724,7 @@ body.tvwide .timeline { display: none; }
 .ovagh .ovst span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ovagh .fmark { flex: none; display: inline-grid; place-items: center; width: 13px; height: 13px; border: 1px solid var(--mauve); border-radius: 50%; color: var(--mauve); font-size: 9px; font-weight: 700; line-height: 1; }
 .ovdet { color: var(--text); margin-top: 2px; overflow-wrap: anywhere; }
+.ovdep + .ovdep { margin-top: 3px; } .ovdep .rst { margin-left: 4px; white-space: nowrap; color: var(--c); } .ovkv .ovdep .rst svg { color: var(--c); margin-right: 4px; }   /* a task it waits for: its link, title and status */
 .ovmeta { color: var(--muted); font-size: 11px; margin-top: 2px; }
 .ovsaid { margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line2); color: var(--text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9.5em; overflow: auto; }
 .ovteam .tmrow { font-size: 12px; } .ovteam .tmrow .tn { white-space: normal; overflow-wrap: anywhere; }
