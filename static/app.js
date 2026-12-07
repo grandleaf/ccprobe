@@ -3355,7 +3355,9 @@ function rowStatus(r, now, run, wrote, q) {   // wrote: when the row's State was
   const [head0, ...extra] = String(r.status).replace(/^[⏩⏳✋✅⛔❓💤■🔍\s]+/u, '').split(' · ');
   // a row waiting on other tasks ("waiting for 227, 228 and 231"): its ⧗ icon, then "→ 227, 228, 231", the ones still in
   // the tables (the user, 2026-12-06: "I think it should be "wait-icon -> 227, 228""); the State's reason is in the tip
-  if (r.kind === 'parked' && q?.dep && /^waiting (?:for|on)\s+(?:tasks?\s+|[HML]P\s*|#)?\d/i.test(head0) && !/\b([01]?\d|2[0-3]):[0-5]\d\b/.test(head0)) {
+  // With a time too ("waiting for 232 22:25", the user, 2026-12-06: "should be "-> 232""): the time stays in the tip (an
+  // agent's time can be ahead of the clock, and would read as yesterday's)
+  if (r.kind === 'parked' && q?.dep && /^waiting (?:for|on)\s+(?:tasks?\s+|[HML]P\s*|#)?\d/i.test(head0)) {
     const tail = extra.length ? ' · ' + esc(extra.join(' · ')) : '';
     return { ri, rc, html: `<span class="sr">waiting for ${q.dep.length > 1 ? 'tasks' : 'task'} </span><span aria-hidden="true">→</span> ${q.dep.join(', ')}${tail}` };
   }
@@ -3597,6 +3599,9 @@ function wtsPanel(s) {
           h += `<span class="obs win c-${slotCol(mine[0])}"${tip}>${icon('i-lock')}${who}${holdsText(w, mine)} · ${dur(now - heldSince(w, mine))}${esc(also)}</span>`;
         } else if (a.state.key === 'waiting_window') {
           h += `<span class="obs win s-window"${tip}>${icon('i-window')}${who}${esc(a.state.label)}</span>`;
+        } else if (!who && !mismatch && a.state.key === 'parked' && ['paused', 'parked'].includes(r.kind)) {
+          // its own agent on hold says what the row's capsule says ("waiting for 232 and 245 22", cut at the time's colon):
+          // no line (the user, 2026-12-06: "246's subtitle, is redundant"); the row's tips have the whole State
         } else
         h += `<span class="obs${mismatch ? ' mismatch' : !am ? ` act c-${ac}` : ''}"${tip}>${who}<span class="${am ? 'mk s-' + am : 'c-' + ac}">${icon(am ? MARK[am] : ai)}</span>${esc(a.state.label)}${mismatch ? ' · does not match the row' : ''}</span>`;
       } else if (!a && r.owner && r.owner !== (s.host ? s.id.slice(s.host.length + 1) : s.id).replace(/@\d+$/, '') && LIVEKIND.includes(r.kind)) {   // a remote session's id has its host in front; a second process on one conversation, @<pid> after it
