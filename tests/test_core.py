@@ -7,7 +7,7 @@ import time
 import unittest
 
 from ccprobe import alerts
-from ccprobe.agents import Transcript, agent_state, lead_state
+from ccprobe.agents import Transcript, agent_state, lead_state, is_watch
 from ccprobe.model import _anchor, _holder, _holds, _label_of_meta, _review_state, _role_of_meta, _task_of_meta, _unique_ids
 from ccprobe.redact import clip, redact
 from ccprobe.tail import Tailer
@@ -190,6 +190,25 @@ class StateTests(Base):
                     "message": {"content": "<task-notification><tool-use-id>toolu_bg1</tool-use-id></task-notification>"}},
                    text(self.now - 3, "Built.", stop="end_turn"), {"type": "system", "subtype": "turn_duration", "timestamp": iso(self.now - 2)})
         self.assertEqual(lead_state(self.tr(), reg, self.now)["key"], "idle")   # its end noticed: idle again
+
+    def test_a_lead_with_only_a_watcher_running_is_idle(self):   # the user, 2026-12-10: "only run a script to montior the weekly usage"
+        self.w.add(tool_use(self.now - 7200, "toolu_w1", "Bash", {"command": "cd ~/p; .autopilot/usage_watch.sh", "run_in_background": True,
+                                                                  "description": "Run the usage watcher (exits at week 90% or Fable 99%)"}),
+                   result(self.now - 7199, "toolu_w1"), text(self.now - 7190, "Watching.", stop="end_turn"),
+                   {"type": "system", "subtype": "turn_duration", "timestamp": iso(self.now - 7189)})
+        reg = {"alive": True, "status": "shell", "startedAt": (self.now - 9000) * 1000}
+        st = lead_state(self.tr(), reg, self.now)
+        self.assertEqual((st["key"], st["label"]), ("idle", "idle"))
+        self.assertIn("usage watcher", st["detail"])
+        # a build started beside it is work again
+        self.w.add(tool_use(self.now - 60, "toolu_b2", "Bash", {"command": "tools/build.sh", "run_in_background": True}),
+                   result(self.now - 59, "toolu_b2"), text(self.now - 50, "Building.", stop="end_turn"),
+                   {"type": "system", "subtype": "turn_duration", "timestamp": iso(self.now - 49)})
+        self.assertEqual(lead_state(self.tr(), reg, self.now)["key"], "ended_bg")
+        for cmd, desc, want in (("scratchpad/fable_watch.sh", "", True), ("x", "Watch the weekly usage meters in the background", True),
+                                ("x", "Monitor the deploy", True), ("tools/build.sh", "Build the app", False),
+                                ("x", "Run the stopwatch tests", False), ("npm test", "", False)):
+            self.assertEqual(is_watch(cmd, desc), want, (cmd, desc))
 
     def test_a_shell_session_reads_idle(self):   # the user, 2026-11-19: Claude Code's "shell" showed a cyan dot, not idle
         self.w.add(text(self.now - 300, "Here it is.", stop="end_turn"),
@@ -431,15 +450,9 @@ class AlertTests(unittest.TestCase):
         s = session([agent("w", "dead", now - 1200, role="worker")], rows)
         self.assertIn("orphan-row", self.keys(s, now))
 
-    def test_caffeinate_only_when_working(self):
+    def test_no_caffeinate_alert(self):   # the user, 2026-12-12: "can we disable it" (the header's chip says it)
         rows = [{"n": 1, "kind": "queued", "status": "queued", "title": "t", "agent": None}]
-        self.assertNotIn("caffeinate", self.keys(session([], rows, state_file="stopped", caf=False)))
-        self.assertIn("caffeinate", self.keys(session([], rows, state_file="running 1", caf=False)))
-        # another session's keep-awake does not count: it lasts only while that session's work does (2026-11-08)
-        s = session([], rows, state_file="running 1", caf=False)
-        s["wts"]["awake_others"] = 1
-        got = [x for x in alerts.compute([s], time.time(), alerts.Memory()) if x["key"].startswith("caffeinate")]
-        self.assertTrue(got and "Another session" in got[0]["detail"], got)
+        self.assertNotIn("caffeinate", self.keys(session([], rows, state_file="running 1", caf=False)))
 
     def test_desk_waiters_do_not_alert(self):
         a = agent("m", "waiting_window", group="MP")

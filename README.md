@@ -172,7 +172,7 @@ What you see:
   (`queue.py limit hp 2`; config.json's default when it set none): `3/5` in hand of at most 5, or `max 0`: nothing new
   starts, and its queued rows show as held.
 - **Alerts tab** (only while the session has alerts; the bell at the top counts every session's and opens the worst). Needs-you rows, usage limits, orphaned or stale rows, a stale lock,
-  stuck agents, caffeinate off while work runs. Each alert can be dismissed or snoozed. The header counts them by
+  stuck agents. Each alert can be dismissed or snoozed. The header counts them by
   severity, and **Clear N** hides this session's amber and info alerts until they change (red ones, which need you,
   are dismissed one at a time, or all together with **Dismiss all**, which shows when there is a red one); **Undo**
   stays in its place until you leave the tab. "N hidden here · Show" brings

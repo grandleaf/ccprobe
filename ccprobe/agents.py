@@ -633,6 +633,16 @@ def _hours(s):
     return _dur(s) if s < 3600 else f"{int(s // 3600)}h"
 
 
+# a background job that only watches (a meter, a limit, a process's end) and wakes its session when something happens:
+# "Watch the weekly usage meters", "usage_watch.sh", "Re-arm the Fable 99% watcher", "Monitor …"
+RE_WATCH = re.compile(r"(?:^|[^a-z])(?:watch|monitor)(?:e[rs]|ing|s)?(?:[^a-z]|$)", re.I)
+
+
+def is_watch(cmd, desc=""):
+    """A background job that watches rather than works (by its description, else its command)."""
+    return bool(RE_WATCH.search(desc or "") or RE_WATCH.search((cmd or "")[:300]))
+
+
 def what_of(cmd, desc=""):
     """(short, phrase) for what a command runs or waits on, or None."""
     for short, phrase, rx in WHAT:
@@ -734,9 +744,18 @@ def lead_state(tr, session, now):
         # --resume died with the old process and no notice of its end ever comes
         born = (session.get("startedAt") or 0) / 1000
         jobs = {k: t for k, t in tr.bg_pending.items() if t >= born - 5}
-        if jobs:
-            return _on_job(tr, now, jobs, "its turn is over (you can write to it); a background job it started still runs: "
-                           + (tr.bg_desc.get(max(jobs, key=jobs.get)) or "its job"))
+        # a watcher it left running (a usage meter, a limit, a show's end) is not work: it waits for days and the lead is
+        # free (the user, 2026-12-10: "now the Lead is only run a script to monitor the weekly usage statistics, so
+        # let's put it status as idle"); idle, the watcher named in the detail
+        watch = {k: t for k, t in jobs.items() if is_watch(tr.bg_cmd.get(k, ""), tr.bg_desc.get(k, ""))}
+        work = {k: t for k, t in jobs.items() if k not in watch}
+        if work:
+            return _on_job(tr, now, work, "its turn is over (you can write to it); a background job it started still runs: "
+                           + (tr.bg_desc.get(max(work, key=work.get)) or "its job"))
+        if watch:
+            k = max(watch, key=watch.get)
+            return {"key": "idle", "label": "idle", "since": tr.last_ts, "watch": tr.bg_desc.get(k) or "a watcher",
+                    "detail": f"a watcher it started still runs ({_hours(now - watch[k])}): {tr.bg_desc.get(k) or 'its watcher'}"}
         return {"key": "idle", "label": "idle", "since": tr.last_ts, "detail": ""}
     if tr.last_kind is None:
         quiet = session.get("status") in ("idle", "shell")

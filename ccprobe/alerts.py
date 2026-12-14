@@ -7,7 +7,6 @@ import re
 import time
 
 OPEN = ("asks", "active", "paused", "parked", "queued", "other")
-BUSY = ("running", "thinking", "polling")
 
 
 class Memory:
@@ -123,12 +122,8 @@ def compute(sessions, now, mem):
             add(f"waiting-free:{root}", "amber", f"Window free, {', '.join(name(x) for x in polling)} still waiting",
                 "A window has been free for 2 min, but their lock loops have not taken it.", s, polling[0])
 
-        busy = ((w.get("state_file") or "").strip().startswith("running")
-                or any(a["state"]["key"] in BUSY and a.get("role") != "ag" for a in agents.values()))   # AG never keeps the Mac awake
-        if not w.get("caffeinate") and busy:
-            add(f"caffeinate:{root}", "amber", "caffeinate is off while work is running",
-                "Another session keeps the Mac awake for now, but only until its own work ends: the lead runs `queue.py awake on`."
-                if w.get("awake_others") else "The Mac may sleep and stop the agents.", s)
+        # no "caffeinate is off while work is running" alert (the user, 2026-12-12: "when I keep on seeing ... can we
+        # disable it"): the session header's keep-awake chip says awake / awake (other) / may sleep
 
     for a in out:
         a["since"] = mem.first_seen.setdefault(a["key"], now)

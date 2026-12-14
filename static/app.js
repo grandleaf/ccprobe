@@ -2075,7 +2075,9 @@ function queuePulse(m) {
   if (S.pulses.length >= 3) { S.pulses[S.pulses.length - 1].extra++; return; }
   const forward = m.from < m.to;   // the edge path runs from its first endpoint in the model; check by geometry below
   const halo = el('circle', { r: 0, class: 'pulse-halo' }, $('gPulse'));   // the glow: a radial gradient, no blur filter
-  const dot = el('circle', { r: 0, class: 'pulse' }, $('gPulse'));
+  const up = cur() && msgUp(cur(), m) ? ' up' : '';   // a reply travels in violet, a message down in teal, as on the timeline
+  halo.setAttribute('class', 'pulse-halo' + up);
+  const dot = el('circle', { r: 0, class: 'pulse' + up }, $('gPulse'));
   const fromPos = S.disp.get(m.from);   // as drawn now
   const L = e.path.getTotalLength(), p0 = e.path.getPointAtLength(0);
   const rev = fromPos ? Math.hypot(p0.x - fromPos.x, p0.y - fromPos.y) > Math.hypot(e.path.getPointAtLength(L).x - fromPos.x, e.path.getPointAtLength(L).y - fromPos.y) : !forward;
@@ -2413,7 +2415,7 @@ function msgsHtml(s, n, isLead) {
   h += msgs.map(m => { const out = m.from === me; const other = out ? m.to : m.from;
     const verb = m.kind === 'spawn' ? (out ? 'spawned' : 'spawned by') : m.kind === 'handback' ? (out ? 'handback →' : 'handback ←') : (out ? '→' : '←');
     const k = s.id + '|' + m.id, on = S.msgOpen.has(k), txt = on ? wantMsg(s.id, m.id) : null;
-    return `<div class="ev msg${on ? ' open' : ''}"><span class="tm">${hhmm(m.t, 1)}</span><button class="tl t-SendMessage mtog" data-msg="${esc(m.id)}" aria-expanded="${on}" data-k="g-${esc(m.id)}" data-tip="${on ? 'close it' : 'its whole text'}">${icon('i-chev', 'chev')}${verb}</button>`
+    return `<div class="ev msg${on ? ' open' : ''}"><span class="tm">${hhmm(m.t, 1)}</span><button class="tl t-SendMessage${msgUp(s, m) ? ' up' : ''} mtog" data-msg="${esc(m.id)}" aria-expanded="${on}" data-k="g-${esc(m.id)}" data-tip="${on ? 'close it' : 'its whole text'}">${icon('i-chev', 'chev')}${verb}</button>`
       + `<span class="a" data-msg="${esc(m.id)}" data-tip="${esc(m.summary)}"><button class="linkbtn" data-select="${esc(other)}">${esc(nameOf(other))}</button> · ${esc(m.summary)}</span></div>`
       + (on ? `<div class="msgtext prose">${txt === undefined ? 'loading…' : txt == null ? '<span class="pmeta">no longer in view</span>' : dimPaths(prose(txt))}</div>` : ''); }).join('') || '<div class="empty-note">none in view</div>';
   if (all.length > 5) h += `<button class="linkbtn more" data-fold="msgs-all" data-k="m-msgs">${open ? 'show less' : `+${all.length - 5} more`}</button>`;
@@ -4002,6 +4004,10 @@ function showAgent(id) {
 }
 
 // ---- timeline ----
+// a message going up: an agent's answer to the lead, or to the agent that started it (a reply or a handback),
+// drawn in violet; one going down (the lead's or a parent's message, a spawn) or across in teal (the user, 2026-12-13: "the
+// lead send down the message and the worker send up the response, they use the same color"; then "teal down and purple up")
+const msgUp = (s, m) => m.kind !== 'spawn' && (m.to === 'lead' || (s.agents || []).find(a => a.id === m.from)?.parent === m.to);
 const nameIn = (s, id) => id === 'lead' ? 'lead' : ((s.agents || []).find(a => a.id === id)?.label || id.slice(0, 7));
 function renderTimeline(s) {
   const svg = $('tl');
@@ -4050,12 +4056,14 @@ function renderTimeline(s) {
     if (y1 == null || y2 == null || y1 === y2) continue;
     const xx = x(m.t);
     // a bow from the sender's lane that lands on the receiver's lane with an arrowhead
-    h += `<path class="arc${m.from === S.sel || m.to === S.sel ? ' sel' : ''}" marker-end="url(#tlArrow)" d="M${xx},${y1} Q${xx + 14},${(y1 + y2) / 2} ${xx},${y2 - Math.sign(y2 - y1) * 1.5}"><title>${hhmm(m.t, 1)} ${esc(nameIn(s, m.from))} → ${esc(nameIn(s, m.to))}: ${esc(m.summary)}</title></path>`;
+    const up = msgUp(s, m);
+    h += `<path class="arc${up ? ' up' : ''}${m.from === S.sel || m.to === S.sel ? ' sel' : ''}" marker-end="url(#tlArrow${up ? 'Up' : ''})" d="M${xx},${y1} Q${xx + 14},${(y1 + y2) / 2} ${xx},${y2 - Math.sign(y2 - y1) * 1.5}"><title>${hhmm(m.t, 1)} ${esc(nameIn(s, m.from))} → ${esc(nameIn(s, m.to))}: ${esc(m.summary)}</title></path>`;
   }
   h += `<line class="now" x1="${W - 14}" x2="${W - 14}" y1="2" y2="${H - 16}"/>`;
   // drawn in CSS pixels (W is its own width); its height eases, so the graph above resizes smoothly, never in a jump
   svg.removeAttribute('viewBox'); svg.style.height = H + 'px';
-  svg.innerHTML = '<defs><marker id="tlArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path class="tl-ah" d="M0,0L10,5L0,10z"/></marker></defs>' + h;
+  svg.innerHTML = '<defs><marker id="tlArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path class="tl-ah" d="M0,0L10,5L0,10z"/></marker>'
+    + '<marker id="tlArrowUp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path class="tl-ah up" d="M0,0L10,5L0,10z"/></marker></defs>' + h;
   const nEv = lanes.concat(fin).reduce((k, id) => k + ((s.events || {})[id] || []).filter(e => e[0] >= t0).length, 0);
   setT($('tlTitle'), `${pname(s)} · last ${dur(span)} · ${nEv} tool calls · ${(s.messages || []).filter(m => m.t >= t0).length} messages`);
 }

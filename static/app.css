@@ -283,12 +283,13 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 .node .notem:hover use { color: var(--text-strong); }
 @media (prefers-reduced-motion: reduce) { .node .notem .nm { transition: none; } }
 .elbl { fill: var(--muted); font-size: 10.5px; font-family: var(--mono); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
-.pulse { fill: var(--pulse); stroke: var(--violet); stroke-width: 1.2; }
+.pulse { fill: var(--pulse); stroke: var(--teal); stroke-width: 1.2; } .pulse.up { stroke: var(--violet); }
 .ah-task { fill: var(--amber); }
-.pulse-halo { fill: url(#glow); }
+.pulse-halo { fill: url(#glowDown); } .pulse-halo.up { fill: url(#glow); }
 .glow0 { stop-color: var(--violet); stop-opacity: .75; }
 .glow1 { stop-color: var(--violet); stop-opacity: .3; }
 .glow2 { stop-color: var(--violet); stop-opacity: 0; }
+.glow0.down, .glow1.down, .glow2.down { stop-color: var(--teal); }
 
 /* speech bubbles and tool cards */
 .card rect { fill: var(--card); stroke: var(--c); stroke-opacity: .6; stroke-width: 1.2; }
@@ -480,6 +481,8 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
 #tl .now { stroke: var(--amber); stroke-width: 1.4; }
 #tl .arc { fill: none; stroke: var(--violet); opacity: .3; stroke-width: 1.2; } #tl .arc.sel { opacity: .9; }
 #tl .tl-ah { fill: var(--violet); }
+/* down (the lead's message) teal, up (a worker's reply) violet: the user, 2026-12-13 */
+#tl .arc:not(.up) { stroke: var(--teal); } #tl .tl-ah:not(.up) { fill: var(--teal); }
 #tl .cmp { fill: var(--rose); }
 #tl .ev-Bash { fill: var(--amber); } #tl .ev-Read { fill: var(--cyan); } #tl .ev-Edit, #tl .ev-Write { fill: var(--green); }
 #tl .ev-SendMessage { fill: var(--violet); } #tl .ev-Agent { fill: var(--rose); } #tl .ev-other { fill: var(--slate); }
@@ -799,6 +802,7 @@ div.npart { padding: 6px 0 2px; border-top: 1px solid var(--line2); }
 .ev .mtog .chev { width: 9px; height: 9px; flex: none; color: var(--muted); transition: transform .15s; }
 .ev.msg.open .mtog .chev { transform: rotate(90deg); }
 .ev.msg .a { cursor: pointer; }
+.ev.msg .tl:not(.up) { color: var(--teal); }   /* going down teal, a reply going up violet, as on the timeline */
 .ev.msg:hover .a { color: var(--text); }
 .msgtext { margin: 2px 0 8px 70px; font-size: 12px; max-height: 40em; overflow-y: auto; }
 .t-said { color: var(--text-strong); }
