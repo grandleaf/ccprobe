@@ -483,6 +483,10 @@ def read(root):
         nidx = notes_index(root)
         state = q.read_state()
         groups, states = {}, {}
+        # the kind a row is shown as: "queued: after 542 is done" while 542 is open is a waiting row (queue.py's
+        # shown_kind, 2026-12-14), so the waiting block reads as one; an older queue.py: the State's own kind
+        ons = m.open_numbers(q) if hasattr(m, "open_numbers") else None
+        kind_of = (lambda r: m.shown_kind(q, r, ons)) if hasattr(m, "shown_kind") else m.Queue.kind
         for pri in getattr(m, "PRIS", PRIS):
             mine = [r for r in rows if r["pri"] == pri and r["n"] not in pinned]
             by_n = {r["n"]: r for r in mine}
@@ -492,7 +496,7 @@ def read(root):
                 r = by_n.get(int(n))
                 status = status.replace(" · reviewed by me", "")   # every done row is reviewed: only the exceptions are worth showing
                 out.append({"n": int(n), "title": redact(title), "runs_on": runs_on, "status": redact(status), "acc": acc,
-                            "kind": m.Queue.kind(r) if r else "other", "state": _clip(redact(r["state"]) if r else "", 300),
+                            "kind": kind_of(r) if r else "other", "state": _clip(redact(r["state"]) if r else "", 300),
                             "task": _clip(redact(_plain(r["task"])) if r else "", 600), "notes": nidx.get(int(n)),
                             # an AG row's agent lives in one lead session: the one that filed it
                             "owner": q.owner(int(n)) if pri == "AG" and hasattr(q, "owner") else ""})
@@ -567,7 +571,7 @@ def task(root, n):
         q = m.Queue(root)
         r = next((x for x in q.rows() if x["n"] == n), None)
         out = None if r is None else {
-            "n": n, "pri": r["pri"], "kind": m.Queue.kind(r),
+            "n": n, "pri": r["pri"], "kind": m.shown_kind(q, r) if hasattr(m, "shown_kind") else m.Queue.kind(r),
             "title": redact(m.title_of(q, r)) if hasattr(m, "title_of") else "",
             "runs_on": m.runs_on(q, r) if hasattr(m, "runs_on") else "",
             "task": _clip(redact(r["task"]), TASK_MAX), "state": _clip(redact(r["state"]), STATE_MAX),

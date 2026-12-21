@@ -47,6 +47,10 @@ def _row_kind(r):
     k = r["kind"]
     if k == "parked" and re.match(r"(?i)\s*(waiting|wait)\b.*window", r.get("state") or ""):
         return "window_wait"
+    # "queued: after 542 is done" is shown as a waiting row while 542 is in the tables (queue.py's shown_kind), but its
+    # State never changed: no "on hold" when it is filed or "queued again" when 542 is accepted
+    if k == "parked" and re.match(r"[\s⏳*`]*queued\b", r.get("state") or "", re.I):
+        return "queued"
     return k
 
 

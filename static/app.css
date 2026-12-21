@@ -424,6 +424,11 @@ body.paused .conn .dot, body.paused .skel { animation-play-state: paused; }
 .gh .mode { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
   color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); }
 .wrow .obs { grid-column: 2 / 4; color: var(--muted); font-size: 11px; display: flex; gap: 6px; align-items: center; }
+/* the agent's line beside the status's second line, under the title, not under both (the user, 2026-12-14: "it tooks 3
+   lines, we can compact into two, since the "... thinking" can use the second line"): the status spans two rows.
+   Only when the title and that line each fit on one line (fitRows), else the line runs under both as before */
+.wrow.tight > .st2 { grid-row: span 2; }
+.wrow.tight > .st2 + .obs { grid-column: 2; min-width: 0; }
 .wrow .obs.mismatch { color: var(--amber); }
 /* what its agent is doing (▶ build · 21s, … thinking) in that state's colour, as on the graph: green at work, cyan
    thinking (the user, 2026-11-18: "these color looks dull"); the icon full, the words a little toward the text */

@@ -207,7 +207,8 @@ class StateTests(Base):
         self.assertEqual(lead_state(self.tr(), reg, self.now)["key"], "ended_bg")
         for cmd, desc, want in (("scratchpad/fable_watch.sh", "", True), ("x", "Watch the weekly usage meters in the background", True),
                                 ("x", "Monitor the deploy", True), ("tools/build.sh", "Build the app", False),
-                                ("x", "Run the stopwatch tests", False), ("npm test", "", False)):
+                                ("x", "Run the stopwatch tests", False), ("npm test", "", False),
+                                ("cd ~/src/monitoring && make", "Build the app", False)):
             self.assertEqual(is_watch(cmd, desc), want, (cmd, desc))
 
     def test_a_shell_session_reads_idle(self):   # the user, 2026-11-19: Claude Code's "shell" showed a cyan dot, not idle
@@ -235,6 +236,14 @@ class StateTests(Base):
         tr = self.tr()
         self.assertEqual(lead_state(tr, {"alive": True, "status": "idle", "statusUpdatedAt": (self.now - 890) * 1000}, self.now)["key"], "idle")
         self.assertEqual(lead_state(tr, {"alive": True, "status": "busy", "statusUpdatedAt": (self.now - 890) * 1000}, self.now)["key"], "stuck")
+
+    def test_a_notice_filed_after_the_turn_is_no_prompt(self):   # the user, 2026-12-21: idle, but the hex still moved
+        self.w.add(text(self.now - 600, "It matches.", stop="end_turn"),
+                   {"type": "system", "subtype": "turn_duration", "timestamp": iso(self.now - 599)},
+                   {"type": "user", "timestamp": iso(self.now - 599), "message": {"content": "<task-notification>done</task-notification>"}})
+        tr = self.tr()
+        self.assertEqual(lead_state(tr, {"alive": True, "status": "shell", "statusUpdatedAt": (self.now - 599) * 1000}, self.now)["key"], "idle")
+        self.assertNotEqual(lead_state(tr, {"alive": True, "status": "busy", "statusUpdatedAt": (self.now - 599) * 1000}, self.now)["key"], "idle")
 
     def test_a_hung_reply_says_so(self):   # the user, 2026-11-14: "stuck? silent 25m" read as maybe busy; it was a hung request
         self.w.add({"type": "user", "timestamp": iso(self.now - 1560), "message": {"content": "explain 321"}},

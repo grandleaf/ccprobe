@@ -640,7 +640,10 @@ RE_WATCH = re.compile(r"(?:^|[^a-z])(?:watch|monitor)(?:e[rs]|ing|s)?(?:[^a-z]|$
 
 def is_watch(cmd, desc=""):
     """A background job that watches rather than works (by its description, else its command)."""
-    return bool(RE_WATCH.search(desc or "") or RE_WATCH.search((cmd or "")[:300]))
+    # its own words win: "Build the app" in ~/src/monitoring is work, whatever its path says
+    if (desc or "").strip():
+        return bool(RE_WATCH.search(desc))
+    return bool(RE_WATCH.search((cmd or "")[:300]))
 
 
 def what_of(cmd, desc=""):
@@ -719,7 +722,12 @@ def lead_state(tr, session, now):
     p = tr.oldest_pending()
     # Claude Code itself says idle (for 30 s, so not a momentary flip): a turn that ended without leaving an entry
     # (interrupted, or the request failed) is over, not stuck
-    reg_idle = session.get("status") == "idle" and now - (session.get("statusUpdatedAt") or 0) / 1000 > 30
+    # "shell" is its word for a turn that ended too, when it was said after the transcript's last entry (the user,
+    # 2026-12-21: Shockwing's lead read idle but its hex still moved: a task notice Claude Code filed after the turn, with
+    # no model call, read as a prompt with no reply); a tool started after a "shell" is at work
+    reg_t = (session.get("statusUpdatedAt") or 0) / 1000
+    reg_idle = now - reg_t > 30 and (session.get("status") == "idle" or
+                                     session.get("status") == "shell" and reg_t >= (tr.last_activity or 0) - 1)
     asks = next((q for q in tr.pending.values() if q["name"] in ASK_TOOLS), None)
     if asks:                                   # a question or a plan left open for the user: really waiting for you
         what = "a plan for you to approve" if asks["name"] == "ExitPlanMode" else "a question for you"

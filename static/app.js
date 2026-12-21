@@ -2176,6 +2176,22 @@ addEventListener('pagehide', () => {
   try { sessionStorage.setItem('ccprobe.place', JSON.stringify({ sid: S.sid, tab: S.tab, sel: S.sel, places: [...PS.places].map(([k, m]) => [k, m.want]) })); } catch (e) { /* no storage */ }
 });
 
+// a WTS row's agent line goes beside the status's second line when the title is one line and the agent line fits there
+// (the user, 2026-12-14: "it tooks 3 lines, we can compact into two"); else it runs under both. Measured, as only the
+// layout knows where a title wraps: all the writes, one read, the writes back
+function fitRows(pane) {
+  const rows = [...pane.querySelectorAll('.wrow > .st2 + .obs')].map(o => o.parentElement);
+  rows.forEach(r => r.classList.add('tight'));
+  // its text's own lines (a grid cell stretches to the row; an icon's box sits apart): the text boxes' tops, 6 px apart or more
+  const rg = document.createRange(), lines = el => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), tops = [];
+    for (let x; (x = w.nextNode());) { rg.selectNodeContents(x); for (const q of rg.getClientRects()) if (q.width) tops.push(q.top); }
+    return tops.sort((p, q) => p - q).filter((y, i) => !i || y - tops[i - 1] > 6).length;
+  };
+  const loose = rows.filter(r => lines(r.querySelector('.t')) > 1 || lines(r.querySelector('.st2 + .obs')) > 1);
+  loose.forEach(r => r.classList.remove('tight'));
+}
+new ResizeObserver(() => S.tab === 'wts' && fitRows($('panel'))).observe($('panel'));   // a wider or narrower panel: again
 function renderPanel() {
   const want = S.panelFocus; S.panelFocus = null;   // focus an action asked for (Undo after Clear): this rebuild only
   if (S.alUndo && (S.tab !== 'alerts' || S.alUndo.sid !== S.sid)) S.alUndo = null;   // Undo lasts while you stay on the tab
@@ -2204,6 +2220,7 @@ function renderPanel() {
   let anchor = null;
   if (same && pane.scrollTop > 0) for (const el of pane.querySelectorAll('[data-k]')) { const y = el.getBoundingClientRect().top - py; if (y <= 1) anchor = { k: el.dataset.k, y }; else break; }
   pane.innerHTML = h; S.panelHtml = h; PS.key = key;
+  fitRows(pane);
   syncBreath(pane);
   pane.scrollTop = m.want;
   const a = anchor && pane.querySelector(`[data-k="${anchor.k}"]`);
@@ -3322,13 +3339,20 @@ const BREATH_S = 5;
 const syncBreath = root => { const at = `-${(Date.now() / 1000 % BREATH_S).toFixed(2)}s`; for (const e of root.querySelectorAll('.wrow.review')) e.style.animationDelay = at; };
 // the task a queued row's State says it waits for: "starts after 201 is installed", "after task 200", "waits for 418",
 // "until HP 7 is done"; not a date ("after 2026-12-04") nor a time ("after 21:40")
-const RE_DEP = /\b(?:after|waits? for|waiting for|waiting on|until|blocked by|behind)\s+((?:(?:tasks?|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d)(?:\s*(?:,|and|&|\+|or)\s*(?:(?:task|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d))*)/i;
+// nor a version or a quantity ("until 3pm", "waiting for 10 min", "for 2 builds"): queue.py's RE_DEP
+const RE_DEP = /\b(?:after|waits? for|waiting for|waiting on|until|blocked by|behind)\s+((?:(?:tasks?|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b|[hms]\b))(?:\s*(?:,|and|&|\+|or)\s*(?:(?:tasks?|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b|[hms]\b)))*)/i;
 // an open row's State that says more than its status (queue.py keeps the State's head, before the first ": "): the tip
 // shows it all ("queued: group 3, starts after 201 is installed"; the user, 2026-12-04: "can we know what they are
 // waiting for")
 const moreState = r => String(r.state || '').trim().length > String(r.status || '').replace(/^[⏩⏳✋✅⛔❓💤■🔍\s]+/u, '').split(' · ')[0].trim().length + 2;
 // every task the list names ("waiting for 227, 228 and 231"): [227, 228, 231]
 const queuedOn = st => { const m = String(st || '').match(RE_DEP); return m ? [...new Set(m[1].match(/\d{1,4}/g).map(Number))] : []; };
+// the tasks a State waits for, read as queue.py's waits_on does: its head (before the first ": ", so a time's colon is not
+// its end: "waiting for 227: …", "waiting for 232 22:25"), else the first clause after it ("hold: waits for 507"), each
+// up to . ; or "(": a task named later in a reason does not count, here as in the queue's run order
+const depsOf = st => { const s = String(st || '').replace(/\*\*|`/g, ''), i = s.search(/:\s/);
+  for (const part of i < 0 ? [s] : [s.slice(0, i), s.slice(i).replace(/^:\s+/, '')]) { const d = queuedOn(part.split(/[.;(]/)[0]); if (d.length) return d; }
+  return []; };
 function rowStatus(r, now, run, wrote, q) {   // wrote: when the row's State was last written, if known
   // a queued row in a table whose max is 0 (this session's limit): held like a paused one, not next in line
   if (r.held) return { ri: ROWKIND.paused[0], rc: ROWKIND.paused[1], html: '<span class="sr">queued, </span>held · max 0' };
@@ -3359,9 +3383,16 @@ function rowStatus(r, now, run, wrote, q) {   // wrote: when the row's State was
   // the tables (the user, 2026-12-06: "I think it should be "wait-icon -> 227, 228""); the State's reason is in the tip
   // With a time too ("waiting for 232 22:25", the user, 2026-12-06: "should be "-> 232""): the time stays in the tip (an
   // agent's time can be ahead of the clock, and would read as yesterday's)
-  if (r.kind === 'parked' && q?.dep && /^waiting (?:for|on)\s+(?:tasks?\s+|[HML]P\s*|#)?\d/i.test(head0)) {
+  // A bare "hold" (or "on hold", "parked", "waiting") whose first clause names the tasks ("hold: waits for 507 to be
+  // accepted") reads the same, ✋ → 507 (the user, 2026-12-14: "the 521 is waiting for something, but the WTS table's pill
+  // just show hold"); tasks named later in the State (a reason, a history) do not count
+  const bare = /^(?:(?:on )?hold|parked|waiting)$/i.test(head0);
+  const first = bare ? depsOf(r.state) : [];
+  const deps = !q?.dep ? [] : bare ? q.dep.filter(n => first.includes(n)) : /^waiting (?:for|on)\s+(?:tasks?\s+|[HML]P\s*|#)?\d/i.test(head0) ? q.dep : [];
+  if (r.kind === 'parked' && deps.length) {
     const tail = extra.length ? ' · ' + esc(extra.join(' · ')) : '';
-    return { ri, rc, html: `<span class="sr">waiting for ${q.dep.length > 1 ? 'tasks' : 'task'} </span><span aria-hidden="true">→</span> ${q.dep.join(', ')}${tail}` };
+    const sr = bare && /hold/i.test(head0) ? 'on hold, waits for' : 'waiting for';
+    return { ri, rc, html: `<span class="sr">${sr} ${deps.length > 1 ? 'tasks' : 'task'} </span><span aria-hidden="true">→</span> ${deps.join(', ')}${tail}` };
   }
   // a done row the lead has not reviewed reads "🔍 to review 21:44" (queue.py, 2026-11-18): a done row, its eye mark kept
   const toReview = r.kind === 'done' && /^to review\b/i.test(head0), head = toReview ? head0.replace(/^to review/i, 'done') : head0;
@@ -3445,7 +3476,7 @@ function rowState(s, r, now) {
 // when the table is at its max; next, the first such row in its table, the one a free slot goes to
 function queueWait(w, r) {
   if (!w?.groups || !['queued', 'parked'].includes(r.kind) || r.held) return null;
-  const all = Object.values(w.groups).flat(), open = n => all.some(x => x.n === n && x !== r), live = st => queuedOn(st).filter(open);
+  const all = Object.values(w.groups).flat(), open = n => all.some(x => x.n === n && x !== r), live = st => depsOf(st).filter(open);
   const dep = live(r.state);
   if (dep.length) return { dep };
   if (r.kind !== 'queued') return null;
@@ -3573,7 +3604,9 @@ function wtsPanel(s) {
       const stHtml = st0.replace(/(^|>)([^<]+)/g, (m, gt, t) => gt + t.replace(/(?<!·) (?!·)/g, ' '));
       const live = LIVEKIND.includes(r.kind);   // in progress, paused or asking: these get a filled pill and an edge bar
       // queued: an outlined capsule like a done row's, in its slate (the user, 2026-12-04: "please make a capsule for the "queued..."")
-      const pk = live ? ' pill' : r.kind === 'done' || r.kind === 'queued' ? ' pill ring' : '';
+      // a State in an agent's own words ("other": no known first word, e.g. a write that lost its "in progress 16:59: ")
+      // is open too: the same ring and bar (the user, 2026-12-14: "why task 507 … do not have a status indication bar")
+      const pk = live ? ' pill' : ['done', 'queued', 'other'].includes(r.kind) ? ' pill ring' : '';
       const stTip = esc(((/\.\.\.$|…$/.test(r.status) || r.kind !== 'done' && moreState(r)) && r.state ? r.state : r.status) + (note ? '\n' + note : '') + (['done', 'active'].includes(r.kind) && run?.born ? `\n${a && !run.agent ? 'its agent ' + a.label : 'worked on'}: ${whenHM(run.born, now)}–${run.last_ts ? whenHM(run.last_ts, now) : 'now'}` : '')
         + (a && run?.agent ? `\nits agent ${a.label} since ${whenHM(run.agent, now)} (took over)` : ''));
       const mine = a ? heldBy(w, a.id) : [], holds = mine.length > 0;   // a window's holder: red, as on the graph (lock, line, card)
@@ -3586,7 +3619,7 @@ function wtsPanel(s) {
       // shown on the mouse hover pop up?": the capsule's tip had it, the rest of the row did not)
       const waits = note ? (moreState(r) && r.state ? r.state + '\n' : '') + note + '\n\n' : '';
       const rtip = r.loose ? `Runs on ${r.runs_on}\n\n${r.task}` : `${waits}Runs on ${r.runs_on}\n\n${clip(r.task, 360)}\n\nclick: ${viewing ? 'close its task view' : 'the whole task, its agents and documents'}`;
-      h += `<div ${r.loose ? '' : `id="row-${r.n}" `}class="wrow ${running.has(r.n) ? 'cur' : ''}${r.loose ? ' loose' : ''}${!r.loose || a ? ' bound' : ''}${viewing ? ' viewing' : ''}${live ? ` live c-${rc}` : r.kind === 'done' ? ` fin c-${rc}${RE_TO_REVIEW_ROW.test(r.status) ? ' review' : ''}` : r.kind === 'queued' ? ` inline c-${rc}` : ''}${holds ? ' holds' + lkClass(mine[0]) : ''}" ${act} data-tip="${esc(rtip)}">
+      h += `<div ${r.loose ? '' : `id="row-${r.n}" `}class="wrow ${running.has(r.n) ? 'cur' : ''}${r.loose ? ' loose' : ''}${!r.loose || a ? ' bound' : ''}${viewing ? ' viewing' : ''}${live ? ` live c-${rc}` : r.kind === 'done' ? ` fin c-${rc}${RE_TO_REVIEW_ROW.test(r.status) ? ' review' : ''}` : ['queued', 'other'].includes(r.kind) ? ` inline c-${rc}` : ''}${holds ? ' holds' + lkClass(mine[0]) : ''}" ${act} data-tip="${esc(rtip)}">
         <span class="n">${r.loose ? '—' : r.n}</span><span class="t">${r.runs_on !== main ? `<span class="mtag">${esc(modelTag(r.runs_on, main))}</span>` : ''}${esc(r.title)}</span>${settings.wtsTwoLine && two && pk ? twoPills(two, ri, rc, pk, stTip, W) : `<span class="st2 c-${rc}${pk}" data-tip="${stTip}">${icon(ri)}<span>${stHtml}</span></span>`}`;
       // the row's agent, on a line of its own: what it is doing now. Named only when it is not the row's own agent
       // ("HP 296" under row 296 says nothing new); none for an agent that is done under a done row (the row says so)
