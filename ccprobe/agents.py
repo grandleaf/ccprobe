@@ -723,7 +723,7 @@ def lead_state(tr, session, now):
     # Claude Code itself says idle (for 30 s, so not a momentary flip): a turn that ended without leaving an entry
     # (interrupted, or the request failed) is over, not stuck
     # "shell" is its word for a turn that ended too, when it was said after the transcript's last entry (the user,
-    # 2026-12-21: Shockwing's lead read idle but its hex still moved: a task notice Claude Code filed after the turn, with
+    # 2026-12-21: a lead read idle but its hex still moved: a task notice Claude Code filed after the turn, with
     # no model call, read as a prompt with no reply); a tool started after a "shell" is at work
     reg_t = (session.get("statusUpdatedAt") or 0) / 1000
     reg_idle = now - reg_t > 30 and (session.get("status") == "idle" or
