@@ -3340,7 +3340,7 @@ const syncBreath = root => { const at = `-${(Date.now() / 1000 % BREATH_S).toFix
 // the task a queued row's State says it waits for: "starts after 201 is installed", "after task 200", "waits for 418",
 // "until HP 7 is done"; not a date ("after 2026-12-04") nor a time ("after 21:40")
 // nor a version or a quantity ("until 3pm", "waiting for 10 min", "for 2 builds"): queue.py's RE_DEP
-const RE_DEP = /\b(?:after|waits? for|waiting for|waiting on|until|blocked by|behind)\s+((?:(?:tasks?|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b|[hms]\b))(?:\s*(?:,|and|&|\+|or)\s*(?:(?:tasks?|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b|[hms]\b)))*)/i;
+const RE_DEP = /\b(?:after|when|once|waits? for|waiting for|waiting on|until|blocked by|behind)\s+((?:(?:tasks?|rows?|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b|[hms]\b))(?:\s*(?:,|and|&|\+|or)\s*(?:(?:tasks?|rows?|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b|[hms]\b)))*)/i;
 // an open row's State that says more than its status (queue.py keeps the State's head, before the first ": "): the tip
 // shows it all ("queued: group 3, starts after 201 is installed"; the user, 2026-12-04: "can we know what they are
 // waiting for")
@@ -3350,8 +3350,10 @@ const queuedOn = st => { const m = String(st || '').match(RE_DEP); return m ? [.
 // the tasks a State waits for, read as queue.py's waits_on does: its head (before the first ": ", so a time's colon is not
 // its end: "waiting for 227: …", "waiting for 232 22:25"), else the first clause after it ("hold: waits for 507"), each
 // up to . ; or "(": a task named later in a reason does not count, here as in the queue's run order
+// a task named with its number in brackets: "when L (601) is done" reads as the number alone (queue.py's RE_NAMED)
+const RE_NAMED = /(?:(?!(?:after|when|once|for|on|until|by|behind|and|or)\b)\b[A-Za-z][\w'-]*\s+){1,3}\((?:(?:task|row)\s+|#)?(\d{1,4})\)/gi;
 const depsOf = st => { const s = String(st || '').replace(/\*\*|`/g, ''), i = s.search(/:\s/);
-  for (const part of i < 0 ? [s] : [s.slice(0, i), s.slice(i).replace(/^:\s+/, '')]) { const d = queuedOn(part.split(/[.;(]/)[0]); if (d.length) return d; }
+  for (const part of i < 0 ? [s] : [s.slice(0, i), s.slice(i).replace(/^:\s+/, '')]) { const d = queuedOn(part.replace(RE_NAMED, '$1').split(/[.;(]/)[0]); if (d.length) return d; }
   return []; };
 function rowStatus(r, now, run, wrote, q) {   // wrote: when the row's State was last written, if known
   // a queued row in a table whose max is 0 (this session's limit): held like a paused one, not next in line

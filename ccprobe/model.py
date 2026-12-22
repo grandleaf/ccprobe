@@ -540,6 +540,7 @@ class Collector:
             finished = st["key"] == "dead" or (st["key"] == "ended" and (retired or st.get("sub") == "stopped" or (st.get("sub") == "done" and now - st["since"] > 120)))
             # Claude Code's own word, in the agent's meta file: it finished (gone again when the agent is revived), or
             # you stopped it
+            st = _cut_off(st, meta)
             if st["key"] in ("ended", "unknown") and (meta.get("finished") or meta.get("stoppedByUser")):
                 finished = True
             # a helper whose turn ended on a background job, which Claude Code says has finished, and whose task is done
@@ -939,6 +940,17 @@ def _unique_ids(regs, before=None):
             else f"{real}@{s['pid']}"
         taken.add(s["uid"])
     return regs
+
+
+def _cut_off(st, meta):
+    """An agent that went silent mid-turn ("stuck?") but that Claude Code's meta file marks finished, or stopped by you, is
+    over: a notice woke it and it was cut off before it answered (2026-12-21). Without a mark it stays stuck; a revived
+    agent has no mark, and one at work is not "stuck", so neither is hidden."""
+    if st["key"] != "stuck" or not (meta.get("finished") or meta.get("stoppedByUser")):
+        return st
+    by_you = bool(meta.get("stoppedByUser"))
+    return {"key": "ended", "label": "stopped by you" if by_you else "done", "since": st["since"],
+            "sub": "stopped" if by_you else "done", "detail": "its last turn was cut off before it answered"}
 
 
 def _review_state(st, row, n, retired):

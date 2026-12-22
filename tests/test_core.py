@@ -245,6 +245,20 @@ class StateTests(Base):
         self.assertEqual(lead_state(tr, {"alive": True, "status": "shell", "statusUpdatedAt": (self.now - 599) * 1000}, self.now)["key"], "idle")
         self.assertNotEqual(lead_state(tr, {"alive": True, "status": "busy", "statusUpdatedAt": (self.now - 599) * 1000}, self.now)["key"], "idle")
 
+    def test_a_silent_agent_marked_finished_is_over(self):   # 2026-12-21: "stuck? silent 2h 18m", yet no such task ran
+        from ccprobe.model import _cut_off
+        self.w.add({"type": "user", "timestamp": iso(self.now - 8000), "message": {"content": "a background job is done"}})
+        st = agent_state(self.tr(), self.now)
+        self.assertEqual(st["key"], "stuck")
+        self.assertEqual(_cut_off(st, {}), st)                      # no mark: really stuck, and says so
+        over = _cut_off(st, {"finished": True})
+        self.assertEqual((over["key"], over["sub"], over["since"]), ("ended", "done", st["since"]))
+        self.assertEqual(_cut_off(st, {"stoppedByUser": True})["sub"], "stopped")
+        self.w.add(tool_use(self.now - 20, "b9", "Bash", {"command": "make"}))   # revived and at work: never hidden
+        live = agent_state(self.tr(), self.now)
+        self.assertEqual(_cut_off(live, {"finished": True}), live)
+        self.assertEqual(live["key"], "running")
+
     def test_a_hung_reply_says_so(self):   # the user, 2026-11-14: "stuck? silent 25m" read as maybe busy; it was a hung request
         self.w.add({"type": "user", "timestamp": iso(self.now - 1560), "message": {"content": "explain 321"}},
                    {"type": "api-request", "timestamp": iso(self.now - 1560)})

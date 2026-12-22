@@ -218,8 +218,8 @@ What you see:
 
   A model's own week is not in `rate_limits`. Claude Code has it in the claude.ai usage endpoint's rows (the ones
   `/usage` draws), which it answers to an SDK `get_usage` request; the worker skill's `plan_usage.py` asks a short-lived
-  headless Claude Code for them every 10 minutes while a session draws its status line (every minute while the week
-  figure moves), and saves them to `~/.cache/ccprobe/plan-usage.json`:
+  headless Claude Code for them every 2 minutes while a session draws its status line (every minute while the week
+  figure moves or a limit is at 90% or more), and saves them to `~/.cache/ccprobe/plan-usage.json`:
 
   ```
   claude -p --safe-mode --no-session-persistence --input-format stream-json --output-format stream-json --verbose
