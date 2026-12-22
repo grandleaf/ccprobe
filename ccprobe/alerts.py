@@ -6,6 +6,8 @@ desk-only mode, caffeinate turned off on purpose, the lead holding the window wh
 import re
 import time
 
+from .wts import waits_queued
+
 OPEN = ("asks", "active", "paused", "parked", "queued", "other")
 
 
@@ -88,7 +90,8 @@ def compute(sessions, now, mem):
         # a State write that failed (the auto-mode refusal case); heads with $(…) cannot be compared, so only errors
         for a in agents.values():
             for q in a.get("qstate") or []:
-                if q["error"] and q["n"] in rows and rows[q["n"]]["kind"] not in ("paused", "parked") \
+                if q["error"] and q["n"] in rows \
+                        and (rows[q["n"]]["kind"] not in ("paused", "parked") or waits_queued(rows[q["n"]])) \
                         and not _landed(q, rows[q["n"]]["status"]) \
                         and not any(x["n"] == q["n"] and x["t"] > q["t"] and not x["error"] for x in a["qstate"]):
                     add(f"stale-row:{root}:{q['n']}", "red", f"Row {q['n']} may be stale",

@@ -745,12 +745,15 @@ function buildNodes(s) {
     if (isHidden(a) || a.finished && !settings.showFinished) continue;
     const row = a.task != null ? rowOf.get(a.task) : null;
     nodes.push(Object.assign({}, a, {
-      sub: clip(a.task_title || a.desc || '', 26), rowKind: row ? row.kind : null, holds: heldBy(wq, a.id),
+      sub: clip(a.task_title || a.desc || '', 26), rowKind: row ? waitsQueued(row) ? 'queued' : row.kind : null, holds: heldBy(wq, a.id),
       collapsed: a.finished && now - (a.state.since || now) > 240 && !S.expandFinished,
     }));
   }
   return nodes;
 }
+// a row shown as waiting only for the task its State names ("queued: after 542 is done"): nobody put it on hold, so its
+// agent keeps its own mark (wts.py's waits_queued)
+const waitsQueued = r => r.kind === 'parked' && /^[\s⏳*`]*queued\b/i.test(r.state || '');
 function rowIndex(s) {
   const m = new Map();
   const w = s.wts;
@@ -1550,7 +1553,7 @@ function makeNode(id) {
   // its task's view, at the Overview (the user, 2026-12-04: "when double click a hex ... the default is Note, not
   // overview, make it to overview"); the notes mark opens the Notes tab. An agent with no task: nothing
   const openIts = () => { const s = cur(), n = s && nodeById(s, id), tn = n && id !== 'lead' ? n.task ?? n.helps ?? n.notes?.n : null;
-    if (tn == null || !anyRow(s, tn)) return false; openReader(tn, 'ov'); return true; };
+    if (tn == null || !s.wts) return false; openReader(tn, 'ov'); return true; };   // no row here: an old closed task, /api/task has it
   g.addEventListener('click', ev => { ev.stopPropagation(); select(id); });
   g.addEventListener('dblclick', ev => { ev.stopPropagation(); openIts(); });
   p.notem.addEventListener('click', ev => { ev.stopPropagation(); const nt = notesOf(); if (!nt) return; if (S.sel !== id) select(id); openReader(nt.n); });
@@ -2653,9 +2656,9 @@ function syncReader() {
   if (el.parentElement !== home) home.appendChild(el);
   el.classList.toggle('wide', !!settings.readerWide);
   document.body.classList.toggle('tvwide', !!settings.readerWide);   // and the timeline's room: it is put away while the view is open
-  const s = cur(), t = notesT(s, R.n), d = wantNotes(s.id, R.n, t), ov = R.doc === 'ov';
-  const td = ov ? wantTask(s, R.n) : undefined;
-  if (!ov && d && !d.docs?.[R.doc]) R.doc = 'ov';   // a document that is gone (or a task with none): its Overview
+  const s = cur(), t = notesT(s, R.n), d = wantNotes(s.id, R.n, t);
+  if (R.doc !== 'ov' && d && !d.docs?.[R.doc]) R.doc = 'ov';   // a document that is gone (or a task with none): its Overview
+  const ov = R.doc === 'ov', td = ov ? wantTask(s, R.n) : undefined;
   // the task's row arriving builds the whole view again (a closed row's title and table come with it); after that the
   // Overview's parts follow it one by one (syncOverview)
   const key = [R.sid, R.n, R.doc, t, S.notes.get(s.id + '/' + R.n)?.v ?? '', ov && td ? 'T' : '', R.pic].join('|');
@@ -2741,7 +2744,7 @@ $('reader').addEventListener('click', e => {
   if (t.hasAttribute('data-rdnav')) return stepTask(+t.dataset.rdnav);
   if (t.hasAttribute('data-rdwide')) { settings.readerWide = !settings.readerWide; saveSettings(); S.readerKey = null; syncReader(); $('reader').querySelector('.rdwide')?.focus({ preventScroll: true }); return; }
   if (t.dataset.ovsel) { closeReader(); return showAgent(t.dataset.ovsel); }   // an agent of the task: on the graph
-  if (t.dataset.ovopen) { const n = +t.dataset.ovopen; if (anyRow(cur(), n)) { openReader(n, 'ov'); revealRow(n); } return; }   // a task it names
+  if (t.dataset.ovopen) { const n = +t.dataset.ovopen; openReader(n, 'ov'); revealRow(n); return; }   // a task it names (an old closed one too: /api/task has every row)
   if (t.hasAttribute('data-rdov')) { R.doc = 'ov'; R.pic = null; S.readerKey = null; syncReader(); $('reader').querySelector('.rdbody').scrollTop = 0; return; }
   if (t.dataset.rddoc) { R.doc = +t.dataset.rddoc; R.pic = null; R.find = t.dataset.find || null; S.readerKey = null; syncReader(); if (!R.find) $('reader').querySelector('.rdbody').scrollTop = 0; return; }
   if (t.dataset.pic) { R.pic = +t.dataset.pic; return syncReader(); }
@@ -3340,20 +3343,30 @@ const syncBreath = root => { const at = `-${(Date.now() / 1000 % BREATH_S).toFix
 // the task a queued row's State says it waits for: "starts after 201 is installed", "after task 200", "waits for 418",
 // "until HP 7 is done"; not a date ("after 2026-12-04") nor a time ("after 21:40")
 // nor a version or a quantity ("until 3pm", "waiting for 10 min", "for 2 builds"): queue.py's RE_DEP
-const RE_DEP = /\b(?:after|when|once|waits? for|waiting for|waiting on|until|blocked by|behind)\s+((?:(?:tasks?|rows?|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b|[hms]\b))(?:\s*(?:,|and|&|\+|or)\s*(?:(?:tasks?|rows?|[HML]P|#)\s*)?\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b|[hms]\b)))*)/i;
+const DEP_N = String.raw`\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b|[hms]\b))`;
+const DEP_NS = String.raw`(?:(?:tasks?|rows?|[HML]P|#)\s*)?${DEP_N}(?:\s*(?:,|and|&|\+|or)\s*(?:(?:tasks?|rows?|[HML]P|#)\s*)?${DEP_N})*`;
+// "when" and "once" also start a count ("when 2 slots are free"): after them the numbers are tasks only when the clause
+// ends there or goes on with what a task does ("when 601 is done"): queue.py's _DOES
+const DEP_DOES = String.raw`(?:is|are|was|were|has|have|both|all|done|accepted|reviewed|ready|gets?|goes|comes|hands|frees|starts?|reports?`
+  + String.raw`|(?:land|end|return|deliver|clear)(?:s|ed)?|(?:finish|pass)(?:es|ed)?|(?:close|complete|merge|release)[sd]?|ship(?:s|ped)?)`
+  + String.raw`\b(?!\s+(?:are|were|have)\b)`;
+const RE_DEP = new RegExp(String.raw`\b(?:(?:after|waits? for|waiting for|waiting on|until|blocked by|behind)\s+(?<ns>${DEP_NS})`
+  + String.raw`|(?:when|once)\s+(?<when>${DEP_NS})(?=\s*(?:$|[,:)])|\s+${DEP_DOES}))`, 'i');
 // an open row's State that says more than its status (queue.py keeps the State's head, before the first ": "): the tip
 // shows it all ("queued: group 3, starts after 201 is installed"; the user, 2026-12-04: "can we know what they are
 // waiting for")
 const moreState = r => String(r.state || '').trim().length > String(r.status || '').replace(/^[⏩⏳✋✅⛔❓💤■🔍\s]+/u, '').split(' · ')[0].trim().length + 2;
 // every task the list names ("waiting for 227, 228 and 231"): [227, 228, 231]
-const queuedOn = st => { const m = String(st || '').match(RE_DEP); return m ? [...new Set(m[1].match(/\d{1,4}/g).map(Number))] : []; };
+const queuedOn = st => { const m = String(st || '').match(RE_DEP); return m ? [...new Set((m.groups.ns || m.groups.when).match(/\d{1,4}/g).map(Number))] : []; };
 // the tasks a State waits for, read as queue.py's waits_on does: its head (before the first ": ", so a time's colon is not
 // its end: "waiting for 227: …", "waiting for 232 22:25"), else the first clause after it ("hold: waits for 507"), each
 // up to . ; or "(": a task named later in a reason does not count, here as in the queue's run order
 // a task named with its number in brackets: "when L (601) is done" reads as the number alone (queue.py's RE_NAMED)
 const RE_NAMED = /(?:(?!(?:after|when|once|for|on|until|by|behind|and|or)\b)\b[A-Za-z][\w'-]*\s+){1,3}\((?:(?:task|row)\s+|#)?(\d{1,4})\)/gi;
+// not a window or a build with its holder's number ("waiting for the window (604)"): that row waits for no task
+const RE_HOLDER = /(?:\bwindow|^(?:(?:the|an?|its|shared|app|game)\s+)*(?:slot|build|capture|job|message|lead|user|advisor|reset|usage|limit))(?:\s+(?:lock|slot))?\s*\(/i;
 const depsOf = st => { const s = String(st || '').replace(/\*\*|`/g, ''), i = s.search(/:\s/);
-  for (const part of i < 0 ? [s] : [s.slice(0, i), s.slice(i).replace(/^:\s+/, '')]) { const d = queuedOn(part.replace(RE_NAMED, '$1').split(/[.;(]/)[0]); if (d.length) return d; }
+  for (const part of i < 0 ? [s] : [s.slice(0, i), s.slice(i).replace(/^:\s+/, '')]) { const d = queuedOn(part.replace(RE_NAMED, (m, n) => RE_HOLDER.test(m) ? m : n).split(/[.;(]/)[0]); if (d.length) return d; }
   return []; };
 function rowStatus(r, now, run, wrote, q) {   // wrote: when the row's State was last written, if known
   // a queued row in a table whose max is 0 (this session's limit): held like a paused one, not next in line
@@ -3449,8 +3462,8 @@ function rowStatus(r, now, run, wrote, q) {   // wrote: when the row's State was
   }
   // a date and no time ("on hold 2026-12-04: …"): the date as the times are shown, month/day with no year (the user,
   // 2026-12-04: "the date no need to show the year"), its words kept in the pill ("on hold 12/4": "don't remove the on
-  // hold text, else it has a huge empty space")
-  const dd = !tm && head.match(/^(.*?)\s*\b(\d{4})-(\d\d)-(\d\d)\b(.*)$/);
+  // hold text, else it has a huge empty space"); a row whose run is known has its start and its time already
+  const dd = !tm && !two && head.match(/^(.*?)\s*\b(\d{4})-(\d\d)-(\d\d)\b(.*)$/);
   if (dd) {
     const text = `${dd[1].trim() ? dd[1].trim() + ' ' : ''}${+dd[3]}/${+dd[4]}${dd[5]}`;
     html = esc(text) + esc(tail);

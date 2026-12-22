@@ -15,6 +15,7 @@ import threading
 import time
 
 from .redact import clip
+from .wts import waits_queued
 
 KEEP_S = 24 * 3600          # how long an event is kept
 KEEP_N = 600                # at most this many per session and per queue
@@ -49,7 +50,7 @@ def _row_kind(r):
         return "window_wait"
     # "queued: after 542 is done" is shown as a waiting row while 542 is in the tables (queue.py's shown_kind), but its
     # State never changed: no "on hold" when it is filed or "queued again" when 542 is accepted
-    if k == "parked" and re.match(r"[\s⏳*`]*queued\b", r.get("state") or "", re.I):
+    if waits_queued(r):
         return "queued"
     return k
 

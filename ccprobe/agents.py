@@ -746,7 +746,8 @@ def lead_state(tr, session, now):
     if tr.last_kind == "api_error":           # the request failed for good (the usage limit …): its turn is over
         e = tr.api_error
         return {"key": "idle", "label": "idle", "since": e["t"], "detail": f"its last request failed: {e['text'] or e['what']}"}
-    if tr.last_kind in ("turn_end", "end", "handback"):      # its turn is over: idle until you write ...
+    ended = tr.last_kind in ("turn_end", "end", "handback")
+    if ended or reg_idle and tr.last_kind is not None:       # its turn is over: idle until you write ...
         # ... unless a background job it started (a build) still runs: at work on it, as an agent is (the user,
         # 2026-11-28: "now the lead is busy, but the status shows idle"). Only this process's jobs: one started before a
         # --resume died with the old process and no notice of its end ever comes
@@ -764,13 +765,12 @@ def lead_state(tr, session, now):
             k = max(watch, key=watch.get)
             return {"key": "idle", "label": "idle", "since": tr.last_ts, "watch": tr.bg_desc.get(k) or "a watcher",
                     "detail": f"a watcher it started still runs ({_hours(now - watch[k])}): {tr.bg_desc.get(k) or 'its watcher'}"}
-        return {"key": "idle", "label": "idle", "since": tr.last_ts, "detail": ""}
+        if ended:
+            return {"key": "idle", "label": "idle", "since": tr.last_ts, "detail": ""}
+        return {"key": "idle", "label": "idle", "since": reg_t, "detail": "the last turn ended without a reply (interrupted?)"}
     if tr.last_kind is None:
         quiet = session.get("status") in ("idle", "shell")
         return {"key": "idle" if quiet else "unknown", "label": "idle" if quiet else "no recent entries", "since": tr.last_ts, "detail": ""}
-    if reg_idle:
-        return {"key": "idle", "label": "idle", "since": (session.get("statusUpdatedAt") or 0) / 1000,
-                "detail": "the last turn ended without a reply (interrupted?)"}
     st = _ladder(tr, now)
     if st["key"] == "stuck":
         # the user, 2026-11-14 (a lead's "stuck? silent 25m" while its worker ran): say what is wrong. A lead that waits

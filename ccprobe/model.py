@@ -510,8 +510,10 @@ class Collector:
                 by = "the lead" if stopper == "lead" else (names.get(stopper) or "another agent")
                 st = {"key": "ended", "label": f"stopped by {by}", "since": stop_t, "detail": "", "sub": "stopped"}
             # a row paused or parked on purpose: an agent that is not at work there is paused (by hand) or on hold
-            # (waiting for something else), whatever its last turn said
-            if row and row["kind"] in ("paused", "parked") and st["key"] in ("ended", "stuck", "unknown") and st.get("sub") != "stopped":
+            # (waiting for something else), whatever its last turn said. A row still "queued: after N" was not put on hold:
+            # an agent silent mid-turn there is stuck
+            if row and row["kind"] in ("paused", "parked") and st["key"] in ("ended", "stuck", "unknown") and st.get("sub") != "stopped" \
+                    and not (st["key"] == "stuck" and wts_mod.waits_queued(row)):
                 if row["kind"] == "paused":
                     st = {"key": "parked", "label": "paused", "since": st["since"], "detail": "its row says so", "sub": "paused"}
                 else:

@@ -245,6 +245,18 @@ class StateTests(Base):
         self.assertEqual(lead_state(tr, {"alive": True, "status": "shell", "statusUpdatedAt": (self.now - 599) * 1000}, self.now)["key"], "idle")
         self.assertNotEqual(lead_state(tr, {"alive": True, "status": "busy", "statusUpdatedAt": (self.now - 599) * 1000}, self.now)["key"], "idle")
 
+    def test_a_build_still_running_shows_after_a_late_notice(self):   # the notice of another job, filed after the turn, hid it
+        self.w.add(tool_use(self.now - 300, "toolu_b1", "Bash", {"command": "tools/build.sh", "run_in_background": True}),
+                   result(self.now - 299, "toolu_b1"), text(self.now - 290, "Building.", stop="end_turn"),
+                   {"type": "system", "subtype": "turn_duration", "timestamp": iso(self.now - 289)},
+                   {"type": "user", "timestamp": iso(self.now - 200), "origin": {"kind": "task-notification"},
+                    "message": {"content": "<task-notification><tool-use-id>toolu_x</tool-use-id></task-notification>"}})
+        reg = {"alive": True, "status": "shell", "startedAt": (self.now - 3600) * 1000, "statusUpdatedAt": (self.now - 199) * 1000}
+        self.assertEqual(lead_state(self.tr(), reg, self.now)["key"], "ended_bg")
+        self.assertEqual(lead_state(self.tr(), dict(reg, status="idle"), self.now)["key"], "ended_bg")
+        resumed = dict(reg, startedAt=(self.now - 250) * 1000)      # that build died with the old process: idle
+        self.assertEqual(lead_state(self.tr(), resumed, self.now)["key"], "idle")
+
     def test_a_silent_agent_marked_finished_is_over(self):   # 2026-12-21: "stuck? silent 2h 18m", yet no such task ran
         from ccprobe.model import _cut_off
         self.w.add({"type": "user", "timestamp": iso(self.now - 8000), "message": {"content": "a background job is done"}})
@@ -512,6 +524,14 @@ class AlertTests(unittest.TestCase):
         a["qstate"] = [{"t": now - 60, "n": 77, "head": "in progress $(date +%H:%M): at the desk", "id": "x", "error": True}]
         rows = [{"n": 77, "kind": "paused", "status": "✋ paused 14:14", "title": "t", "agent": "l"}]
         self.assertNotIn("stale-row", self.keys(session([a], rows), now))
+
+    def test_stale_row_when_a_queued_row_waits(self):   # shown as waiting (queue.py's shown_kind), but nobody put it on hold
+        now = time.time()
+        a = agent("l", "running", now - 5, role="lp")
+        a["qstate"] = [{"t": now - 60, "n": 77, "head": "in progress $(date +%H:%M): started", "id": "x", "error": True}]
+        row = {"n": 77, "kind": "parked", "status": "✋ waiting for 76", "state": "queued: after 76 is done", "title": "t", "agent": "l"}
+        self.assertIn("stale-row", self.keys(session([a], [row]), now))
+        self.assertNotIn("stale-row", self.keys(session([a], [dict(row, state="on hold: waits for 76")]), now))
 
     def test_no_context_alert(self):
         a = agent("w", "running", role="worker", ctx=950000, ctx_max=1000000)

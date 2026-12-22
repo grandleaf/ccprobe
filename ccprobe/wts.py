@@ -179,6 +179,15 @@ def apply_limits(defaults, groups, session=None):
     return out
 
 
+RE_QUEUED = re.compile(r"[\s⏳*`]*queued\b", re.I)
+
+
+def waits_queued(r):
+    """Is a row shown as waiting only for the task it names ("queued: after 542 is done", while 542 is in the tables:
+    queue.py's shown_kind)? Its State still says queued: nobody parked it or put it on hold."""
+    return r["kind"] == "parked" and bool(RE_QUEUED.match(r.get("state") or ""))
+
+
 def held_rows(limits, groups):
     """The queued rows of a table whose max is 0: it starts nothing new (the running ones finish), so none reads as
     next."""
