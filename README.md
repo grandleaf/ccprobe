@@ -164,7 +164,8 @@ What you see:
   closed `n/a` (cancelled, folded into another), newest first under day headings, each with its table's tag. A click
   opens a task's notes; "folded into 312" jumps to row 312. The newest 50 come with every update, "Show all" fetches
   the rest. A row closed by mistake goes back with `reopen N`; in a terminal, `wts hx` lists the last 20.
-  Its top is one bar that stays in view: the jumps to the HP, MP, LP and AG tables and HX, then each window slot and the
+  Its top is one bar that stays in view: the jumps to the HP, MP, LP and AG tables and HX
+  (`LP 17/63`: 17 in hand of the table's 63 rows), then each window slot and the
   build lock, each only its name (`win0`, `win1`, `build`) in a pill with a rounded outline: free, outlined in green
   (slate: kept for your shows); held, filled in its colour, its tip saying who holds it, since when and which agent. The row whose agent holds a window is red, as on the graph: a red edge and number, and
   its agent line red with the lock (`holds the window · 4m`, or `holds win1 · 4m` with two slots); an
@@ -172,8 +173,8 @@ What you see:
   and shows none, here or in the status line. A project whose worker config names a build lock
   gets a line for it too, and a header chip (who builds, for how long). An agent waiting in the project's waiting line
   for a window (a ticket in `.autopilot/winq`) shows as waiting, not busy. Each table's heading shows the session's own limit
-  (`queue.py limit hp 2`; config.json's default when it set none): `3/5` in hand of at most 5, or `max 0`: nothing new
-  starts, and its queued rows show as held.
+  (`queue.py limit hp 2`; config.json's default when it set none): `3/5/12` is 3 in hand, at most 5
+  at once, 12 rows in the table; `max 0`: nothing new starts, and its queued rows show as held.
 - **Alerts tab** (only while the session has alerts; the bell at the top counts every session's and opens the worst). Needs-you rows, usage limits, orphaned or stale rows, a stale lock,
   stuck agents. Each alert can be dismissed or snoozed. The header counts them by
   severity, and **Clear N** hides this session's amber and info alerts until they change (red ones, which need you,

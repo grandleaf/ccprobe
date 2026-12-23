@@ -3632,7 +3632,12 @@ function wtsPanel(s) {
   const slots = winSlots(w);
   const since = (t, who, x) => `held by ${shortWho(who)} since ${hhmm(t, 1)} (${dur(now - (t || now))})${x ? ' · its agent ' + x : ''}`;
   const pill = (col, ic, text, tip, held) => `<span class="wpill c-${col}${held ? ' held' : ''}" data-tip="${esc(tip)}">${icon(ic)}<span>${text}</span></span>`;
-  let h = '<div class="jump">' + groupsOf(w).map(g => `<a data-jump="${g}" class="c-${GROUPCOL[g]}" data-tip="${esc(GROUPTIP[g])}">${g} ${rowsOf(g).length}</a>`).join('')
+  // HP, MP and LP: in hand of all its rows (the user, 2026-12-23: "LP 63, I want to show LP 17/63"); just 0 when empty
+  const jumpN = g => {
+    const n = rowsOf(g).length, on = rowsOf(g).filter(r => r.kind === 'active').length;
+    return g === 'AG' || !n ? { text: n, tip: '' } : { text: `${on}/${n}`, tip: `\n${on} in hand, ${n} in the table` };
+  };
+  let h = '<div class="jump">' + groupsOf(w).map(g => `<a data-jump="${g}" class="c-${GROUPCOL[g]}" data-tip="${esc(GROUPTIP[g] + jumpN(g).tip)}">${g} ${jumpN(g).text}</a>`).join('')
     + (w.history ? `<a data-jump="HX" class="c-mauve" data-tip="${esc(GROUPTIP.HX)}">HX ${w.history_n || 0}</a>` : '')
     + '<span class="wpills">' + slots.map((x, i) => {
       const [col, ic] = slotLook(x, i), name = slotName(w, i);
@@ -3657,7 +3662,7 @@ function wtsPanel(s) {
     const mixTip = runs.length > 1 ? ` data-tip="${esc(runs.map(([k, n]) => `${n} on ${k}`).join('\n'))}"` : '';
     const { text: head, tip } = groupHead(w, g, g === 'AG' ? loose.length : 0), [mi, mc] = modeLook(head);   // AG's too: running or idle (the user, 2026-11-14)
     const lt = limitTag(w, g), shut = tableShut(s, g);
-    h += `<div class="gh c-${GROUPCOL[g]}" id="g-${g}"><span class="gname" data-tip="${esc(GROUPTIP[g])}">${g}</span><span class="mode c-${mc}"${tip ? ` data-tip="${esc(tip)}"` : ''}>${icon(mi)}${esc(head || '—')}</span>${lt ? `<span class="lim c-${lt.col}" data-tip="${esc(lt.tip)}">${esc(lt.text)}</span>` : ''}${main ? `<span class="gm"${mixTip}>${esc(main)}${runs.length > 1 ? ` <span class="gmx">+${runs.length - 1}</span>` : ''}</span>` : ''}`
+    h += `<div class="gh c-${GROUPCOL[g]}" id="g-${g}"><span class="gname" data-tip="${esc(GROUPTIP[g])}">${g}</span><span class="mode c-${mc}"${tip ? ` data-tip="${esc(tip)}"` : ''}>${icon(mi)}${esc(head || '—')}</span>${lt ? `<span class="lim c-${lt.col}" data-tip="${esc(lt.tip + `\n${rows.length} in the table`)}">${esc(lt.text)}${rows.length ? `<span class="tot">/${rows.length}</span>` : ''}</span>` : ''}${main ? `<span class="gm"${mixTip}>${esc(main)}${runs.length > 1 ? ` <span class="gmx">+${runs.length - 1}</span>` : ''}</span>` : ''}`
       + `<button class="tfold" data-tfold="${g}" data-k="tf-${g}" aria-expanded="${!shut}" aria-controls="gb-${g}" aria-label="${g} table" data-tip="${esc(foldTip(g, shut))}">${icon('i-chev')}</button></div>`
       + `<div class="gbody${shut ? ' shut' : ''}" id="gb-${g}"><div>`;
     if (!rows.length) h += '<div class="empty-note">empty</div>';
