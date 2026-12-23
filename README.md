@@ -158,6 +158,8 @@ What you see:
   (`adv378` under 378) and every agent spawned under one of its agents, however deep (an unfiled AG row: the ones
   spawned under it), each with its state; a click selects it on the graph. The finished ones share one muted line
   while the row is open ("17 finished · 15 stopped: weekly limit"; each in the tip).
+  The arrow at the right end of a table's heading folds the table to that heading, and opens it again. The page
+  remembers it for each project, through reloads too; a jump to the table, or to a row in it, opens it.
   At the bottom, **HX** (history: collapsed until you open it; the page remembers) holds the closed tasks, accepted ✔ or
   closed `n/a` (cancelled, folded into another), newest first under day headings, each with its table's tag. A click
   opens a task's notes; "folded into 312" jumps to row 312. The newest 50 come with every update, "Show all" fetches

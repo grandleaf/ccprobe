@@ -491,6 +491,8 @@ def read(root):
         pinned = q.pinned()
         nidx = notes_index(root)
         state = q.read_state()
+        if hasattr(q, "rows_state"):     # an old "stopped" gives way to the rows in progress, as in hp_line
+            state = q.rows_state(state)
         groups, states = {}, {}
         # the kind a row is shown as: "queued: after 542 is done" while 542 is open is a waiting row (queue.py's
         # shown_kind, 2026-12-14), so the waiting block reads as one; an older queue.py: the State's own kind

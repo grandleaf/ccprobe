@@ -1774,6 +1774,7 @@ function queueCard(s, w, hp, next, held, full) {
 }
 $('qcard').addEventListener('click', () => {
   S.tab = 'wts'; S.tabWas = null; renderPanel();
+  foldTable(cur(), 'HP', false);
   belowBar($('g-HP'), 'auto');
 });
 // a resource card at a fixed place (the shelf): it never moves, so you always know where to look
@@ -2205,6 +2206,7 @@ function fitRows(pane) {
 }
 new ResizeObserver(() => S.tab === 'wts' && fitRows($('panel'))).observe($('panel'));   // a wider or narrower panel: again
 function renderPanel() {
+  if (Date.now() < foldHold && placeKey() === PS.key) return;   // a table is sliding (foldTable): drawn when it is done
   const want = S.panelFocus; S.panelFocus = null;   // focus an action asked for (Undo after Clear): this rebuild only
   if (S.alUndo && (S.tab !== 'alerts' || S.alUndo.sid !== S.sid)) S.alUndo = null;   // Undo lasts while you stay on the tab
   if (S.tab !== 'events') S.feedMark = null;   // what is new is worked out again when you come back
@@ -2856,6 +2858,7 @@ function stepTask(d) {
 }
 // the open task's row in sight in the WTS tab (after ← →): a third of the way down when it was out of view
 function revealRow(n) {
+  if (S.tab === 'wts') unfoldRow(n);
   const el = S.tab === 'wts' && $('row-' + n), pane = $('panel');
   if (!el) return;
   const r = el.getBoundingClientRect(), bar = document.querySelector('.jump');
@@ -3537,12 +3540,20 @@ function limitTag(w, g) {
   if (l.max === 0) return { text: 'max 0', col: 'amber', tip: `${g} starts nothing new: its max is 0 (${from})${l.running ? ` · the ${l.running} in hand finish` : ''}` };
   return { text: `${l.running}/${l.max}`, col: 'green', tip: `${l.running} in hand, at most ${l.max} at once (${from})${l.running >= l.max ? ': full, the next waits for one to finish' : ''}` };
 }
+// what a table's word means (the user, 2026-12-23: "stopped", "and when mouse hover, there's no hint")
+function modeTip(g, label) {
+  if (/^stopped/i.test(label)) return `no ${g} task is in progress, but some are still open: waiting, queued, paused or asking you`;
+  if (/paus/i.test(label)) return `${g} is paused: it starts nothing new until it is resumed`;
+  if (/^desk/i.test(label)) return `${g} works at the desk only: no builds, captures or app runs`;
+  if (/^running/i.test(label)) return `${g} is on: its tasks run as slots and waits allow`;
+  return /idle/i.test(label) ? 'nothing to run' : '';
+}
 function groupHead(w, g, more = 0) {   // more: AG's rows for the lead's unfiled agents, each one at work
   // HP's "running 356 357 …" is just "running": the table shows which (the user, 2026-11-14)
   const rows = (w.groups || {})[g] || [], mode = g === 'HP' ? (w.hp_line || '').replace(/^[^\w]+/, '').replace(/^running\b.*/, 'running') : (w.modes || {})[g] || 'running';
   const label = mode === 'desk' ? 'desk-only' : mode, paused = /paus/i.test(mode);
   const idle = !more && (paused ? !rows.some(r => r.kind === 'paused' || CANRUN.includes(r.kind)) : !rows.some(r => CANRUN.includes(r.kind)));
-  if (!idle || /idle/i.test(label)) return { text: label, tip: '' };
+  if (!idle || /idle/i.test(label)) return { text: label, tip: modeTip(g, label) };
   const left = rows.filter(r => r.kind === 'paused').map(r => r.n);
   return { text: 'idle', tip: `nothing to run${left.length ? ` (${left.join(', ')} paused)` : ''}` + (g === 'AG' ? '' : ` · ${g === 'HP' ? 'the worker' : g} says ${label}`) };
 }
@@ -3576,6 +3587,32 @@ function twoPills(two, ri, rc, pk, tip, W) {
   const p1 = `<span class="sp${pk}">${icon(ri)}<span class="tx w1">${two.sr}${two.l1}</span></span>`;
   const p2 = two.l2 ? `<span class="sp${pk}">${icon('i-timer')}<span class="tx"><span class="sr">, for </span>${two.l2}</span></span>` : '';
   return `<span class="st2 two c-${rc}" data-tip="${tip}">${p1}${p2 || marks ? `<span class="l2">${marks}${p2}</span>` : ''}</span>`;
+}
+// Each table folds with the arrow at the right end of its heading (the user, 2026-12-23: "add a collapse/expand icon right
+// aligned ... animated, and ... survive a refresh or page reload"). Kept per project, not per session: a new session on
+// the project finds its tables as they were. The rows of a folded table stay in the page (hidden), so it can slide
+const FOLD_MS = 220;
+let tableFolds = store.get('ccprobe.tableFolds', {}), foldHold = 0;
+const foldKey = s => (s.host ? s.host + ':' : '') + (s.wts?.root || s.cwd || s.id);
+const tableShut = (s, g) => !!tableFolds[foldKey(s)]?.[g];
+const foldTip = (g, shut) => `${shut ? 'Expand' : 'Collapse'} the ${g} table`;
+function foldTable(s, g, shut, slide) {
+  if (!s || tableShut(s, g) === shut) return;
+  const k = foldKey(s), f = Object.assign({}, tableFolds[k]);
+  if (shut) f[g] = 1; else delete f[g];
+  if (Object.keys(f).length) tableFolds[k] = f; else delete tableFolds[k];
+  store.set('ccprobe.tableFolds', tableFolds);
+  const b = slide && settings.motion === 'full' && $('panel').querySelector(`[data-tfold="${g}"]`), body = b && $('gb-' + g);
+  if (!body) { foldHold = 0; return renderPanel(); }
+  b.setAttribute('aria-expanded', !shut); b.dataset.tip = foldTip(g, shut);
+  body.classList.toggle('shut', shut);
+  foldHold = Date.now() + FOLD_MS + 20;      // an update would redraw the panel and cut the slide short: it waits
+  setTimeout(renderPanel, FOLD_MS + 40);
+}
+// a row asked for (a jump, the arrows of the task view) in a folded table: the table opens
+function unfoldRow(n) {
+  const g = $('row-' + n)?.closest('.gbody.shut')?.id.slice(3);
+  if (g) foldTable(cur(), g, false);
 }
 function wtsPanel(s) {
   const w = s.wts;
@@ -3619,8 +3656,10 @@ function wtsPanel(s) {
     const runs = [...tally].sort((a, b) => b[1] - a[1]), main = runs[0]?.[0];
     const mixTip = runs.length > 1 ? ` data-tip="${esc(runs.map(([k, n]) => `${n} on ${k}`).join('\n'))}"` : '';
     const { text: head, tip } = groupHead(w, g, g === 'AG' ? loose.length : 0), [mi, mc] = modeLook(head);   // AG's too: running or idle (the user, 2026-11-14)
-    const lt = limitTag(w, g);
-    h += `<div class="gh c-${GROUPCOL[g]}" id="g-${g}"><span class="gname" data-tip="${esc(GROUPTIP[g])}">${g}</span><span class="mode c-${mc}"${tip ? ` data-tip="${esc(tip)}"` : ''}>${icon(mi)}${esc(head || '—')}</span>${lt ? `<span class="lim c-${lt.col}" data-tip="${esc(lt.tip)}">${esc(lt.text)}</span>` : ''}${main ? `<span class="gm"${mixTip}>${esc(main)}${runs.length > 1 ? ` <span class="gmx">+${runs.length - 1}</span>` : ''}</span>` : ''}</div>`;
+    const lt = limitTag(w, g), shut = tableShut(s, g);
+    h += `<div class="gh c-${GROUPCOL[g]}" id="g-${g}"><span class="gname" data-tip="${esc(GROUPTIP[g])}">${g}</span><span class="mode c-${mc}"${tip ? ` data-tip="${esc(tip)}"` : ''}>${icon(mi)}${esc(head || '—')}</span>${lt ? `<span class="lim c-${lt.col}" data-tip="${esc(lt.tip)}">${esc(lt.text)}</span>` : ''}${main ? `<span class="gm"${mixTip}>${esc(main)}${runs.length > 1 ? ` <span class="gmx">+${runs.length - 1}</span>` : ''}</span>` : ''}`
+      + `<button class="tfold" data-tfold="${g}" data-k="tf-${g}" aria-expanded="${!shut}" aria-controls="gb-${g}" aria-label="${g} table" data-tip="${esc(foldTip(g, shut))}">${icon('i-chev')}</button></div>`
+      + `<div class="gbody${shut ? ' shut' : ''}" id="gb-${g}"><div>`;
     if (!rows.length) h += '<div class="empty-note">empty</div>';
     for (const r of rows) {
       const { ri, rc, html: st0, two, a, run, note } = r.loose ? r.loose : rowState(s, r, now);
@@ -3671,6 +3710,7 @@ function wtsPanel(s) {
       h += crewLines(crew.by, r.loose ? crew.byRoot.get(a?.id) : crew.byTask.get(r.n), r, a);
       h += '</div>';
     }
+    h += '</div></div>';
   }
   $('panel').style.setProperty('--pw1', W.l1 + 'ch');
   return h + historyPanel(s, w);
@@ -3797,6 +3837,7 @@ function jumpRow(n) {
   const s = cur(), all = S.hist?.sid === s?.id && S.hist.rows;
   if (!el && s && !all) return loadHistory(s, () => { if ($('row-' + n)) jumpRow(n); });
   if (!el) return;
+  unfoldRow(n); el = $('row-' + n);
   belowBar(el, 'auto', true);
   el.classList.remove('flashrow'); void el.offsetWidth; el.classList.add('flashrow');
 }
@@ -4012,6 +4053,8 @@ $('panel').addEventListener('click', e => {
     if (!S.msgOpen.delete(k)) { S.msgOpen.add(k); for (const old of S.msgOpen) { if (S.msgOpen.size <= MSG_OPEN_KEEP) break; S.msgOpen.delete(old); } }
     return renderPanel();
   }
+  const tf = e.target.closest('[data-tfold]');
+  if (tf) return foldTable(cur(), tf.dataset.tfold, tf.getAttribute('aria-expanded') === 'true', true);
   const f = e.target.closest('[data-fold]');
   if (f) {
     // a fold says whether it is open (one open by default, the Agents on a task, closes on the first click); a "more"
@@ -4037,6 +4080,7 @@ $('panel').addEventListener('click', e => {
   if (!t) return;
   if (t.dataset.jump) {
     if (t.dataset.jump === 'HX' && !histOpen) { histOpen = true; store.set('ccprobe.histOpen', true); renderPanel(); }   // a jump there opens it
+    foldTable(cur(), t.dataset.jump, false);     // so does one to a folded table
     // History is far down: straight there (a smooth scroll that long is cut short by the panel's next update)
     belowBar($('g-' + t.dataset.jump), t.dataset.jump === 'HX' ? 'auto' : 'smooth'); return;
   }
