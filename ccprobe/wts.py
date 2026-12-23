@@ -490,7 +490,7 @@ def read(root):
             return prev[1]           # read during a rewrite: show the last good table this tick
         pinned = q.pinned()
         nidx = notes_index(root)
-        state = q.read_state()
+        state = said = q.read_state()
         if hasattr(q, "rows_state"):     # an old "stopped" gives way to the rows in progress, as in hp_line
             state = q.rows_state(state)
         groups, states = {}, {}
@@ -541,7 +541,7 @@ def read(root):
             "build": build_lock(root, q.cfg.get("build_lock")),
             "root": root, "error": None, "app": q.cfg.get("app_process") or None,
             "app_running": app_running(q.cfg.get("app_process")),
-            "hp_line": m.hp_line(q), "state_file": state,
+            "hp_line": m.hp_line(q), "state_file": state, "state_said": said,
             "modes": {"MP": q.group_mode("MP"), "LP": q.group_mode("LP")},
             "caffeinate": caffeinated(m),
             "lock_paths": lock_paths,

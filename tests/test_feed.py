@@ -11,7 +11,7 @@ def row(n, kind, state="", status="", agent=None, title="A task", notes=None):
 
 def session(rows=(), agents=(), slots=(), sid="s1", root="/r", **w):
     wts = {"root": root, "error": None, "groups": {"HP": list(rows)}, "state_file": w.get("state_file", "running"),
-           "modes": w.get("modes", {"MP": "running", "LP": "running"}), "caffeinate": w.get("caffeinate", True),
+           "state_said": w.get("state_said", w.get("state_file", "running")), "modes": w.get("modes", {"MP": "running", "LP": "running"}), "caffeinate": w.get("caffeinate", True),
            "app": None, "app_running": None, "window": {"slots": list(slots)}}
     return {"id": sid, "project": "p", "alive": True, "started": 0, "title": "", "lead": {"state": {"key": "idle"}},
             "agents": list(agents), "wts": wts}
@@ -47,6 +47,15 @@ class FeedTest(unittest.TestCase):
         self.assertAlmostEqual(done["dur"], 300, delta=2)
         out = self.tick(session([], [a]))
         self.assertIn("Task 7 accepted", self.titles(out))
+
+    def test_an_old_stopped_file_makes_no_events_between_tasks(self):
+        # the file has said "stopped" for hours; the state shown follows the rows in progress and changes with each
+        self.tick(session(state_file="running 7", state_said="stopped"))
+        self.tick(session(state_file="stopped", state_said="stopped"))
+        out = self.tick(session(state_file="running 8", state_said="stopped"))
+        self.assertEqual([t for t in self.titles(out) if t.startswith("HP worker")], [])
+        out = self.tick(session(state_file="paused", state_said="paused"))       # the lead really wrote it
+        self.assertIn("HP worker paused", self.titles(out))
 
     def test_a_window_hold_is_one_event_closed_in_place(self):
         a = agent("a1", "HP 7", self.now - 5)

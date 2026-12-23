@@ -271,12 +271,14 @@ class Feed:
                         f"Task {n} " + ("accepted" if was["kind"] == "done" else "left the queue"), was["title"] or "",
                         n=n, group=was["group"])
 
-        # the HP worker's state file and the MP/LP modes
-        hp = (w.get("state_file") or "").split()[:1]
+        # the HP worker's state file and the MP/LP modes. As the file says it (state_said), not as the rows have it: under
+        # an old "stopped", every gap between two tasks would read "HP worker stopped", then "running again"
+        said = w.get("state_said", w.get("state_file")) or ""
+        hp = said.split()[:1]
         hp = hp[0] if hp else ""
         if prev and hp != prev["hp"] and hp in ("running", "paused", "stopped") and prev["hp"]:
             add(now, "task", "warn" if hp != "running" else "info", "i-run" if hp == "running" else "i-park",
-                f"HP worker {hp}" if hp != "running" else "HP worker running again", w.get("state_file") or "", group="HP")
+                f"HP worker {hp}" if hp != "running" else "HP worker running again", said, group="HP")
         modes = w.get("modes") or {}
         for g in ("MP", "LP"):
             m = modes.get(g)
