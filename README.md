@@ -70,8 +70,9 @@ What you see:
   it writes anything new, and opening it from an alert or a message link shows it again. Hiding happens only in this
   browser and only on the page; it never stops an agent.
 - **Unseen sessions:** a tmux session that no terminal shows (its window was closed) is greyed out in the sessions
-  list and reads "no terminal". It still runs; hover over it to see the `tmux attach` command. The monitor-with-a-slash button at the
-  top of the list hides them (the session you are looking at stays).
+  list and reads "no terminal". It still runs; hover over it to see the `tmux attach` command. While nothing
+  runs in it (its lead idle, no agent or background job at work, no alert) the list leaves it out; the
+  monitor-with-a-slash button at the top of the list shows such sessions, and hides them again.
 - **Sessions list order:** four icon buttons at its top. ⚠ needs you first (red alerts or a question for you, then busy,
   idle, dead; sessions with no terminal open after the rest) · 🕘 recently active first · A–Z · ⠿ custom. Custom starts as A–Z. Drag a card to move it
   (the others slide aside), or focus it and press Alt+↑/↓ (Alt+Shift+↑/↓ to the top or bottom). New sessions slot in

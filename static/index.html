@@ -80,7 +80,7 @@
 <main class="layout">
   <aside class="rail" id="rail" aria-label="Sessions">
     <div class="rail-h"><span id="railCount" class="rc"></span>
-      <div class="seg small icon"><button id="unseenBtn" aria-pressed="false" aria-label="Hide sessions with no terminal" data-tip="Hide sessions no terminal shows (tmux window closed)"><svg><use href="#i-noterm"/></svg></button></div>
+      <div class="seg small icon"><button id="unseenBtn" aria-pressed="false" aria-label="Hide idle sessions with no terminal" data-tip="Hide idle sessions with no terminal (tmux window closed, nothing running)"><svg><use href="#i-noterm"/></svg></button></div>
       <div class="seg small icon" data-set="railSort" role="group" aria-label="Sort sessions">
         <button data-v="attn" aria-label="Needs you first" data-tip="Needs you first: red alerts or a question for you, then busy, idle, dead; sessions with no terminal open go after the rest"><svg><use href="#i-sort-attn"/></svg></button>
         <button data-v="recent" aria-label="Recently active first" data-tip="Recently active first"><svg><use href="#i-sort-recent"/></svg></button>

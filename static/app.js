@@ -48,7 +48,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private window: settings last for this visit */ } },
 };
 const reducedOS = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const settings = Object.assign({ v: 1, theme: 'dark', motion: reducedOS ? 'reduced' : 'full', span: 2700, showFinished: true, autoHide: true, compact: false, notify: false, railSort: 'attn', hideUnseen: false, allEdges: true, wtsTwoLine: true, readerWide: false },
+const settings = Object.assign({ v: 1, theme: 'dark', motion: reducedOS ? 'reduced' : 'full', span: 2700, showFinished: true, autoHide: true, compact: false, notify: false, railSort: 'attn', hideQuiet: true, allEdges: true, wtsTwoLine: true, readerWide: false },
   store.get('ccprobe.settings', {}));
 const saveSettings = () => store.set('ccprobe.settings', settings);
 let dismissed = store.get('ccprobe.dismissed', {});    // alert key|sig -> until (epoch s; 1e12 dismissed, 2e12 cleared)
@@ -171,15 +171,18 @@ setInterval(updateConnPill, 1000);
 
 // ---- a new model ----
 function onModel(m) {
+  const first = !S.model;
   S.model = m;
   pruneDismissed(m);
   const ss = m.sessions = m.sessions || [];
-  const here = ss.find(s => s.id === S.sid);
+  // a page that opens does not open on a session the list leaves out (idle, no terminal)
+  const al = liveAlerts(m), listed = ss.filter(s => !(settings.hideQuiet && quiet(s, al)));
+  const here = (first && listed.length ? listed : ss).find(s => s.id === S.sid);
   if (here) S.lastSess = { s: here, at: Date.now() };
   // missing from one refresh only (its files mid-rewrite): keep the last copy a moment rather than jump to another session
   else if (S.lastSess?.s.id === S.sid && Date.now() - S.lastSess.at < 15000) ss.push(S.lastSess.s);
   else {
-    const pick = ss.find(s => s.wts && s.status === 'busy') || ss.find(s => s.status === 'busy') || ss[0];
+    const pick = ss.find(s => s.wts && s.status === 'busy') || ss.find(s => s.status === 'busy') || listed[0] || ss[0];
     S.sid = pick ? pick.id : null;
     S.sel = 'lead'; S.userPanned = false;
     clearGraph();   // a different graph: cut, never morph
@@ -473,18 +476,24 @@ function cardHtml(s, alerts, now) {
 }
 // a tmux session no terminal shows (its window was closed): it still runs, unseen
 const unseen = s => !!s.tmux && s.tmux.attached === 0;
+// ... and with nothing going on in it: its lead idle, no agent and no background job at work, no alert. Claude Code's own
+// helpers (git's file watchers) are not work. The list leaves such a session out until the button shows them (the user,
+// 2026-12-22: "remove [it] from the left panel if the only running things is the git daemon")
+const quiet = (s, alerts) => unseen(s) && s.alive && !s.error && s.status !== 'busy' && s.lead?.state?.key === 'idle'
+  && !atWork(s).length && !alerts.some(a => a.session === s.id && a.sev !== 'info');
 function renderRail(m) {
   const all = m?.sessions || [];
-  // the toggle hides sessions no terminal shows, except the one you are looking at
-  const ss = settings.hideUnseen ? all.filter(s => !unseen(s) || s.id === S.sid) : all;
-  const ub = $('unseenBtn'), nu = all.filter(unseen).length;
-  ub.classList.toggle('on', !!settings.hideUnseen); ub.setAttribute('aria-pressed', String(!!settings.hideUnseen));
-  ub.dataset.tip = settings.hideUnseen ? `Show the ${nu} session${nu === 1 ? '' : 's'} with no terminal` : `Hide the ${nu} session${nu === 1 ? '' : 's'} no terminal shows (tmux window closed)`;
   const alerts = liveAlerts(m);
+  // the toggle hides idle sessions no terminal shows, the one you are looking at too (the user, 2026-12-22: it "has no terminal, but it
+  // still shown": it was the one selected)
+  const ss = settings.hideQuiet ? all.filter(s => !quiet(s, alerts)) : all;
+  const ub = $('unseenBtn'), nu = all.filter(s => quiet(s, alerts)).length;
+  ub.classList.toggle('on', !!settings.hideQuiet); ub.setAttribute('aria-pressed', String(!!settings.hideQuiet));
+  ub.dataset.tip = `${settings.hideQuiet ? 'Show' : 'Hide'} the ${nu} idle session${nu === 1 ? '' : 's'} with no terminal (tmux window closed, nothing running)`;
   const nt = all.filter(s => s.tmux).length;
   const shown = ss.length < all.length ? `${ss.length} of ${all.length}` : `${all.length}`;
   setT($('railCount'), ss.length < all.length ? shown : `${shown} session${all.length === 1 ? '' : 's'}`);   // "2 of 4": short enough for a narrow rail
-  $('railCount').dataset.tip = `${shown} session${all.length === 1 ? '' : 's'} · ${nt} in tmux${all.length > ss.length ? ` · ${all.length - ss.length} with no terminal hidden` : ''}`;
+  $('railCount').dataset.tip = `${shown} session${all.length === 1 ? '' : 's'} · ${nt} in tmux${all.length > ss.length ? ` · ${all.length - ss.length} idle with no terminal, hidden` : ''}`;
   $('rail').classList.toggle('custom', settings.railSort === 'custom');
   // another machine gets a line only while its link is not live, so a lost link never passes for a quiet machine
   const hh = (m?.server?.remotes || []).filter(r => r.state !== 'live').map(r => {
@@ -553,7 +562,7 @@ $('rail').addEventListener('focusin', () => railHold(true));
 $('rail').addEventListener('focusout', e => { if (!$('rail').contains(e.relatedTarget)) railHold($('rail').matches(':hover')); });
 
 $('unseenBtn').addEventListener('click', () => {
-  settings.hideUnseen = !settings.hideUnseen; saveSettings();
+  settings.hideQuiet = !settings.hideQuiet; saveSettings();
   S.railForce = true; hideTip(); renderRail(S.model);
 });
 $('railList').addEventListener('click', e => {
