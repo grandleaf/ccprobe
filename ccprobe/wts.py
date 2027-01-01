@@ -158,11 +158,33 @@ def read_own(root, sid, pid):
     return d
 
 
-def apply_limits(defaults, groups, session=None):
+def others_hp(root, sid, pid):
+    """Does another live session run HP tasks of its own in this project (one stopped or paused claims no row)? Live as
+    queue.py tells it: its pid, else a file written in the last 12 hours."""
+    folder = os.path.join(root, SESSIONS)
+    mine = {os.path.basename(session_file(root, n)) for n in (sid, f"{sid}@{pid}") if sid}
+    try:
+        names = [n for n in os.listdir(folder) if n.endswith(".json") and n not in mine]
+    except OSError:
+        return False
+    for n in names:
+        d = read_session(root, n[:-5])
+        if not str(d.get("hp") or "").startswith("running "):
+            continue
+        try:
+            if alive(d["pid"]) if d.get("pid") else time.time() - os.path.getmtime(os.path.join(folder, n)) < 12 * 3600:
+                return True
+        except (OSError, TypeError, ValueError):
+            continue
+    return False
+
+
+def apply_limits(defaults, groups, session=None, shared=False):
     """Each table's most tasks at once beside how many are in hand: {HP: {max, running, src}, …}. The limit is the
     session's own (sessions/<id>.json "limits", src "session"; null there means no limit), else the default
-    (src "default"); max None: no limit. HP's in hand are the session's own ("hp": "running 12 15") when it says, else
-    every active HP row. Rows are not changed: `held_rows` says which ones a max of 0 holds."""
+    (src "default"); max None: no limit. HP's in hand are every active HP row; only where `shared` says another session
+    works the project too, the session's own ("hp": "running 12 15") when it says: alone, that list was found hours old
+    (the user, 2026-12-31: "why the HP show 11/24, while another HP show 6/10/24"). Rows are not changed: `held_rows` says which ones a max of 0 holds."""
     session = session or {}
     own = session.get("limits") if isinstance(session.get("limits"), dict) else {}
     hp = session.get("hp") if isinstance(session.get("hp"), str) else ""
@@ -173,7 +195,7 @@ def apply_limits(defaults, groups, session=None):
         else:
             mx, src = defaults.get(g), "default"
         running = sum(1 for r in rows if r["kind"] == "active")
-        if g == "HP" and hp.startswith("running"):
+        if g == "HP" and shared and hp.startswith("running"):
             running = len(hp.split()[1:])
         out[g] = {"max": mx, "running": running, "src": src}
     return out

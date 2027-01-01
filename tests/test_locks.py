@@ -69,11 +69,19 @@ class LockTests(unittest.TestCase):
         with open(os.path.join(folder, "abc-1.json"), "w") as f:
             json.dump({"limits": {"HP": 2, "MP": None}, "hp": "running 7"}, f)
         own = wts.read_session(self.root, "abc-1")
-        lim = wts.apply_limits(defaults, groups, own)
+        lim = wts.apply_limits(defaults, groups, own, shared=True)
         self.assertEqual(lim["HP"], {"max": 2, "running": 1, "src": "session"})   # its own running list (8 is another's)
         self.assertEqual(lim["MP"], {"max": None, "running": 0, "src": "session"})  # null: no limit for this session
         self.assertEqual(lim["LP"], {"max": 0, "running": 0, "src": "default"})
         self.assertEqual(wts.held_rows(lim, groups), {30})
+        self.assertEqual(wts.apply_limits(defaults, groups, own)["HP"]["running"], 2)   # alone: the rows, not its old list
+        self.assertFalse(wts.others_hp(self.root, "abc-1", 1))                          # its own file is not another's
+        for name, d, want in (("gone", {"pid": 999999, "hp": "running 8"}, False), ("idle", {"pid": os.getpid()}, False),
+                              ("halted", {"pid": os.getpid(), "hp": "stopped"}, False),
+                              ("two", {"pid": os.getpid(), "hp": "running 8"}, True)):
+            with open(os.path.join(folder, name + ".json"), "w") as f:
+                json.dump(d, f)
+            self.assertEqual(wts.others_hp(self.root, "abc-1", 1), want, name)
         self.assertEqual(wts.read_session(self.root, "nobody"), {})
         self.assertEqual(wts.read_session(self.root, ""), {})
         self.assertEqual(wts.session_file(self.root, "../x"), os.path.join(folder, "___x.json"))   # never outside

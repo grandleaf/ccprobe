@@ -154,6 +154,37 @@ class PlanTests(unittest.TestCase):
             self.save(bad, self.upath)
             self.assertIsNone(self.read(), bad)
 
+    # ---- pause-at ----
+    NOW = 1795000000
+
+    def pause(self, **kw):
+        d = {"phase": "armed", "at": 98, "session": "abc", "watcher": "1-2", "pct": 60, "reset": self.NOW + 9000.0, "beat": self.NOW - 30}
+        self.save({**d, **kw})
+        return plan.read_pause(self.NOW, self.path)
+
+    def test_pause_at(self):
+        self.assertIsNone(plan.read_pause(self.NOW, self.path))                 # no file: off, or no such skill
+        p = self.pause()
+        self.assertEqual((p["at"], p["phase"], p["watching"], p["session"], p["note"]), (98.0, "armed", True, "abc", None))
+        self.assertEqual(p["resets_at"], self.NOW + 9000.0)
+        self.assertFalse(self.pause(beat=self.NOW - 301)["watching"])
+        self.assertFalse(self.pause(beat=None)["watching"])                     # turned on, its watcher not started yet
+        p = self.pause(phase="paused", paused_at=self.NOW - 60, note="row 12\nAPI_TOKEN=abcdef123456")
+        self.assertEqual((p["phase"], p["paused_at"]), ("paused", self.NOW - 60))
+        self.assertNotIn("abcdef123456", p["note"])
+        self.assertTrue(p["note"].startswith("row 12 "))
+
+    def test_pause_at_holds_nothing_long_after_the_reset(self):
+        # a closed watcher leaves "paused" in the file for good; the skill's own check lets work go on 10 min after the reset
+        for phase, ago, want in (("paused", 599, "paused"), ("paused", 600, "over"), ("near", 600, "over"),
+                                 ("skip", 600, "skip"), ("armed", 600, "armed")):
+            self.assertEqual(self.pause(phase=phase, reset=self.NOW - ago)["phase"], want)
+
+    def test_bad_pause_state_is_off(self):
+        for bad in ("not json", "[]", "{}", '{"at": "98", "phase": "armed"}', '{"at": 98, "phase": "odd"}', '{"at": 98, "phase": []}'):
+            self.save(bad)
+            self.assertIsNone(plan.read_pause(self.NOW, self.path), bad)
+
 
 if __name__ == "__main__":
     unittest.main()

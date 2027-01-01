@@ -22,6 +22,9 @@ wrote its transcript, so last had a reply: an idle session passes on an old figu
 Until 2026-11-15 the same reset kept the higher figure (use only grows inside a window), but a weekly limit reset by
 hand keeps its reset time, and the stale 100% won (the user, 2026-11-15: "i have reset my weekly limit (include
 fable), but the UI doesn't reflect that").
+
+A third file, only where the pause-at skill is installed: its state.json, the weekly figure at which the user wants every
+session to pause (`/pause-at 98`). ccprobe reads it and never starts, stops or resumes anything (read_pause).
 """
 import datetime as dt
 import json
@@ -29,9 +32,13 @@ import os
 import re
 import stat
 
+from .redact import clip, redact
+from .sessions import CLAUDE
+
 _DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "ccprobe")
 PATH = os.path.join(_DIR, "rate-limits.json")
 USAGE_PATH = os.path.join(_DIR, "plan-usage.json")
+PAUSE_PATH = os.environ.get("PAUSE_AT_STATE") or os.path.join(CLAUDE, "skills", "pause-at", "state.json")
 MAX_BYTES = 65536
 HOUR, DAY = 3600, 86400
 # window key -> (label, its length in seconds); a model's own weekly limit ("seven_day_opus") is a week too
@@ -192,3 +199,25 @@ def read(path=None, usage_path=None):
         ws = merge(sl["windows"] if sl else [], parse_usage(u))
         _cache["key"], _cache["value"] = key, ({"seen": max(w["seen"] for w in ws), "windows": ws} if ws else None)
     return _cache["value"]
+
+
+# ---- pause-at: the weekly figure at which every session pauses (the user, 2026-12-23: "show the result in the gui") ----
+PHASES = ("armed", "near", "paused", "skip")
+BEAT_OLD = 300             # its watcher checks each minute; silent this long, the skill itself says "(not watching)"
+RESET_GRACE = 600          # as the skill's `held`: this long after the reset nothing is held any more
+
+
+def read_pause(now, path=None):
+    """{"at", "phase", "resets_at", "paused_at", "watching", "beat", "session", "note"}, or None when pause-at is off or not
+    installed. `phase`: armed; near (one point before: nothing new starts); paused; skip (the user resumed early: it counts
+    again after the reset); over (near or paused, but the week has reset since and no watcher has said so)."""
+    _, d, _ = _load(path or PAUSE_PATH)
+    if not isinstance(d, dict) or _num(d.get("at")) is None or d.get("phase") not in PHASES:
+        return None
+    reset, beat, phase = _when(d.get("reset")), _num(d.get("beat")), d["phase"]
+    if phase in ("near", "paused") and now >= (reset or 0) + RESET_GRACE:
+        phase = "over"
+    note = d.get("note")
+    return {"at": _num(d["at"]), "phase": phase, "resets_at": reset or None, "paused_at": _num(d.get("paused_at")),
+            "watching": beat is not None and now - beat < BEAT_OLD, "beat": beat,
+            "session": str(d.get("session") or ""), "note": clip(redact(" ".join(note.split())), 400) if isinstance(note, str) and note.strip() else None}

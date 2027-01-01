@@ -228,23 +228,12 @@ function renderHeader(m, s) {
   const w = s && s.wts && !s.wts.error ? s.wts : null;
   let h = '';
   if (w) {
-    const win = w.window || {}, slots = winSlots(w), one = slots[0] || {};
-    if (slots.length > 1)   // one segment per slot in its colour (held), slate (reserved for your shows) or green (free); a red edge when none is free
-      h += `<span class="chip win slots${win.full ? ' held' : ''}" data-tip="${esc(slots.map((x, i) => `${slotName(w, i)} (${x.name}): ${x.held ? 'held by ' + x.who : 'free'}${x.reserved ? ' · reserved for your shows' : ''}`).join('\n'))}">`
-        + slots.map((x, i) => `<span class="slot c-${slotLook(x, i)[0]}">${icon(slotLook(x, i)[1])}<span>${slotName(w, i)}${x.reserved ? ' reserved' : ''}${x.held
-          ? ': ' + esc(briefWho(x.who)) + ' · ' + dur(m.now - (x.since || m.now)) : x.reserved ? '' : ' free'}</span></span>`).join('') + '</span>';
-    else if (slots.length) h += one.held   // none: the project has no shared window ("lock": "" in its config.json)
-      ? `<span class="chip win held c-red" data-tip="${esc('Window held by ' + one.who)}">${icon('i-lock')}<span>Window: ${esc(shortWho(one.who))} · ${dur(m.now - (one.since || m.now))}</span></span>`
-      : one.reserved ? `<span class="chip win held c-slate" data-tip="Kept free for your shows: no worker takes it">${icon('i-lock')}<span>Window reserved</span></span>`
-      : `<span class="chip win c-green">${icon('i-unlock')}<span>Window free</span></span>`;
+    // no window or HP/MP/LP chips here: the WTS tab shows both (the user, 2026-12-31: "totally hide them, also remove
+    // win0, win1 (resource lock info) at the top status bar")
     if (w.build)   // a build beside the app holds its own lock, not the window (config "build_lock")
       h += w.build.held
         ? `<span class="chip win held c-amber" data-tip="${esc('Build lock held by ' + w.build.who)}">${icon('i-build')}<span>Build: ${esc(briefWho(w.build.who))} · ${dur(m.now - (w.build.since || m.now))}</span></span>`
         : `<span class="chip soft c-green" data-tip="No build is running (the build lock is free)">${icon('i-build')}<span>Build free</span></span>`;
-    for (const g of ['HP', 'MP', 'LP']) {   // AG has no mode or limit: its count is on the WTS tab's jump bar
-      const { text, tip } = groupHead(w, g), [i, c] = modeLook(text), lt = limitTag(w, g), tips = [tip, lt?.tip].filter(Boolean).join('\n');
-      h += `<span class="chip c-${c}"${tips ? ` data-tip="${esc(tips)}"` : ''}>${icon(i)}${g} ${esc(text)}${lt ? `<span class="lim c-${lt.col}">${esc(lt.text)}</span>` : ''}</span>`;
-    }
     if (w.caffeinate != null) {   // this lead's own keep-awake (one per Claude session since 2026-11-08); another session's
       // lasts only while its work does. None: no caffeinate on that machine (Linux), so no chip
       const o = w.awake_others || 0, others = `${o} other session${o === 1 ? '' : 's'}`;
@@ -316,10 +305,12 @@ function planWin(x, now) {
 }
 const planWins = m => (m?.plan?.windows || []).map(x => planWin(x, m.now));
 const planName = x => x.key === 'seven_day' ? 'Weekly limit' : x.key === 'five_hour' ? '5-hour limit' : x.label.replace(/^week/, 'Weekly limit').replace(/^5-hour/, '5-hour limit');
-// the bar: filled to what is used, a tick where an even pace would be by now (SVG attributes: the page allows no inline style)
-const planBar = x => `<svg class="meter c-${x.col}" aria-hidden="true"><rect class="bg" y="2" width="100%" height="6" rx="3"/>`
+// the bar: filled to what is used, a tick where an even pace would be by now, a mark where /pause-at stops the work
+// (SVG attributes: the page allows no inline style)
+const planBar = (x, stop) => `<svg class="meter c-${x.col}" aria-hidden="true"><rect class="bg" y="2" width="100%" height="6" rx="3"/>`
   + `<rect class="fg" y="2" width="${x.reset ? 0 : x.used.toFixed(1)}%" height="6" rx="3"/>`
-  + (x.even != null && !x.reset ? `<rect class="tick" x="${Math.min(x.even, 99).toFixed(1)}%" width="2" height="10" rx="1"/>` : '') + '</svg>';
+  + (x.even != null && !x.reset ? `<rect class="tick" x="${Math.min(x.even, 99).toFixed(1)}%" width="2" height="10" rx="1"/>` : '')
+  + (stop != null ? `<rect class="stop" x="${Math.min(stop, 99).toFixed(1)}%" y="-1" width="2.5" height="12" rx="1"/>` : '') + '</svg>';
 function planLines(x, now) {
   if (x.reset) return [`It reset at ${dayHm(x.resets_at)}, after this reading: the next status line gives the new figure`];
   const l = [`${Math.round(x.used)}% used, ${Math.round(100 - x.used)}% left`];
@@ -330,8 +321,32 @@ function planLines(x, now) {
   return l;
 }
 // where a window's reading came from, when not the status line's own figures: a model's own week is in the usage rows
-// that the status line has fetched (plan_usage.py, every 10 minutes while a session draws it)
+// that the status line has fetched (plan_usage.py, every minute or two while a session draws it)
 const planFrom = x => x.src === 'usage' ? `Claude Code's usage rows, as of ${hhmm(x.seen)}` : '';
+// ---- /pause-at N (the pause-at skill): the weekly figure at which every session pauses until the reset ----
+// It is a point on the weekly limit and holds for every session, so it sits with that figure (the user, 2026-12-23: "can
+// we show the result in the gui. find a good place"): a badge in the header chip, a line and a mark in its popover.
+// `short` is always shown, `wide` only with room; `lines` say what it does now and who watches.
+function pauseInfo(m) {
+  const p = m?.pause_at;
+  if (!p) return null;
+  const wk = planWins(m).find(x => x.key === 'seven_day'), n = Math.round(p.at) + '%', left = wk && !wk.reset ? Math.max(0, Math.round(p.at - wk.used)) : null;
+  const reset = p.resets_at ? dayHm(p.resets_at) : 'the weekly reset', lost = !p.watching;
+  const own = (m.sessions || []).find(s => s.id === p.session || s.id.startsWith(p.session + '@'));
+  const [col, short, wide, line] = {
+    armed: ['slate', n, '', `Every session pauses at ${n}${left != null ? ` (${left} point${left === 1 ? '' : 's'} to go)` : ''} and goes on after the reset`],
+    near: ['amber', n + ' near', '', `Nearly at ${n}: nothing new starts, what runs goes on; at ${n} every session pauses`],
+    paused: ['amber', reset, 'until ', `Paused at ${n}${p.paused_at ? ' since ' + dayHm(p.paused_at) : ''}: nothing new starts until the reset, ${reset}${p.resets_at > m.now ? ` (in ${durDh(p.resets_at - m.now)})` : ''}`],
+    skip: ['slate', n, 'after the reset: ', `You resumed early: no pause before the reset, ${reset}; then ${n} counts again`],
+    over: ['slate', n, '', 'The week has reset: work may go on'],
+  }[p.phase];
+  const who = lost ? `Not watching${p.beat ? ' since ' + dayHm(p.beat) : ''}${own ? '' : ' (its session is closed)'}: run /pause-at ${Math.round(p.at)} again`
+    : own ? `Watched by ${pname(own)}` : 'Watching';
+  return { ...p, lost, col: lost ? 'amber' : col, short: short + (lost ? ' · not watching' : ''), wide, held: p.phase === 'paused',
+    // unwatched, nothing stops at the number: do not promise it
+    lines: [lost && (p.phase === 'armed' || p.phase === 'near') ? `Set to pause at ${n}, but nothing is watching: no session will pause` : line, who, p.note && (p.phase === 'paused' || p.phase === 'over') ? 'Stopped: ' + p.note : ''].filter(Boolean) };
+}
+const pauseBadge = p => !p ? '' : `<span class="lim pa c-${p.col}${p.held ? ' held' : ''}" data-tip="${esc('/pause-at ' + Math.round(p.at) + '\n' + p.lines.join('\n'))}">${icon('i-park')}<span>${p.wide ? `<span class="wide">${esc(p.wide)}</span>` : ''}${esc(p.short)}</span></span>`;
 const PLAN_RANK = { slate: 0, green: 1, amber: 2, red: 3 };
 // the header chip: the weekly limit (as the status line's "week 61%"), then each model's own week with a bar of its
 // own (the user, 2026-11-13: "for the weekly usage bar, can we also add another one for the fable weekly?": "fable",
@@ -341,7 +356,7 @@ function planChip(m) {
   const ws = planWins(m);
   if (!ws.length) return '';
   const main = ws.find(x => x.key === 'seven_day') || ws.find(x => x.span >= 86400) || ws[0];
-  const segs = [main, ...ws.filter(x => x !== main && x.key.startsWith('seven_day_'))];
+  const pa = pauseInfo(m), segs = [main, ...ws.filter(x => x !== main && x.key.startsWith('seven_day_'))];
   const near = ws.filter(x => !segs.includes(x) && !x.reset && x.used >= 80), old = m.now - m.plan.seen > PLAN_OLD;
   const top = segs.reduce((a, x) => PLAN_RANK[x.col] > PLAN_RANK[a.col] ? x : a, main);
   const tip = segs.map(x => planName(x) + ': ' + planLines(x, m.now).join('\n') + (planFrom(x) ? `\n(${planFrom(x)})` : ''));
@@ -350,7 +365,7 @@ function planChip(m) {
   tip.push(`As of ${hhmm(m.plan.seen)}${old ? ' (no session has drawn its status line since)' : ''}, from a Claude session's status line · click for details`);
   // one part per bar: its name, the bar, the figure; a part whose own reading is old (its fetch failing) dims alone
   const seg = (x, i) => `<span class="pseg c-${x.col}${!old && m.now - x.seen > PLAN_OLD ? ' old' : ''}"><span>${esc(i ? x.label.replace(/^week · /, '').toLowerCase() : x.label)}</span>${planBar(x)}`
-    + `<span class="pv">${x.reset ? 'reset' : Math.round(x.used) + '%' + (i ? '' : '<span class="wide"> used</span>')}</span></span>`;
+    + `<span class="pv">${x.reset ? 'reset' : Math.round(x.used) + '%' + (i ? '' : '<span class="wide"> used</span>')}</span>${x.key === 'seven_day' ? pauseBadge(pa) : ''}</span>`;
   return `<button class="chip plan c-${top.col}${old ? ' old' : ''}" id="planChip" aria-haspopup="true" data-tip="${esc(tip.join('\n\n'))}">${icon('i-gauge')}${segs.map(seg).join('')}`
     + near.map(x => `<span class="lim c-${x.col}">${esc(x.key === 'five_hour' ? '5h' : x.label.replace(/^(week|5-hour) · /, ''))} ${Math.round(x.used)}%</span>`).join('') + '</button>';
 }
@@ -358,16 +373,17 @@ function planChip(m) {
 function planPop(m) {
   const ws = planWins(m);
   if (!ws.length) return '';
-  const old = m.now - m.plan.seen > PLAN_OLD;
+  const old = m.now - m.plan.seen > PLAN_OLD, pa = pauseInfo(m);
   let h = `<div class="pop-h">Plan limits <span class="pmeta">as of ${hhmm(m.plan.seen)}${old ? ' · no session drawing' : ''}</span></div><div class="plpop">`;
   for (const x of ws) {
     const [, ...more] = planLines(x, m.now);
     const d = x.reset ? [planLines(x, m.now)[0]] : more.filter(t => !/^An even pace/.test(t));
     if (planFrom(x)) d.push(planFrom(x));
-    h += `<span class="pl-n">${esc(x.label.toLowerCase())}</span>${planBar(x)}<span class="pl-v c-${x.col}">${x.reset ? 'reset' : Math.round(x.used) + '%'}</span>`
+    h += `<span class="pl-n">${esc(x.label.toLowerCase())}</span>${planBar(x, x.key === 'seven_day' ? pa?.at : null)}<span class="pl-v c-${x.col}">${x.reset ? 'reset' : Math.round(x.used) + '%'}</span>`
       + `<span class="pl-d">${esc(d.join(' · '))}</span>`;
+    if (pa && x.key === 'seven_day') h += `<div class="pl-pa c-${pa.col}">${icon('i-park')}<div>${pa.lines.map(t => `<div>${esc(t)}</div>`).join('')}</div></div>`;
   }
-  return h + `</div><div class="pop-foot">The bar is what is used; the tick, an even pace. Saved by the status line; a model's own week from Claude Code's usage rows, fetched every 10 minutes (README: "Plan limits").</div><div class="pop-sep"></div>`;
+  return h + `</div><div class="pop-foot">The bar is what is used; the tick, an even pace${pa ? '; the amber mark, where /pause-at stops the work' : ''}. Saved by the status line; a model's own week from Claude Code's usage rows, fetched every minute or two (README: "Plan limits").</div><div class="pop-sep"></div>`;
 }
 // a session's name, with the machine it runs on when that is not this one
 const pname = s => s.project + (s.host ? ' @' + s.host : '');
@@ -4195,7 +4211,7 @@ function showTip(anchor, text) {
 function hideTip() { clearTimeout(tipTimer); $('tip').hidden = true; S.tipAnchor = null; }
 document.addEventListener('mouseover', e => {
   const t = e.target.closest('[data-tip]');
-  if (t && !t.closest('#graph') && !((t.id === 'tokChip' || t.id === 'planChip') && !$('tokPop').hidden)) showTip(t, t.dataset.tip);   // no tip over its own popover
+  if (t && !t.closest('#graph') && !(t.closest('#tokChip, #planChip') && !$('tokPop').hidden)) showTip(t, t.dataset.tip);   // no tip over its own popover
 });
 document.addEventListener('mouseout', e => { if (e.target.closest('[data-tip]')) hideTip(); });
 

@@ -58,9 +58,9 @@ What you see:
   its holder and for how long, slate while it is reserved for your shows (a `<lock>.reserved` file; no worker takes
   it), else green and "free".
   The agent holding a window has a red lock mark, and a red line runs from it to that window's card; with several
-  windows each has its own colour throughout (its holder's lock, line, card, header segment and WTS lines): win0
+  windows each has its own colour throughout (its holder's lock, line, card and WTS lines): win0
   red, win1 orange, win2 gold. With several
-  slots the header's window chip has a segment per slot, and an agent waiting reads "waiting for a window" (any
+  slots the WTS tab has a pill per slot, and an agent waiting reads "waiting for a window" (any
   slot will do). An older agent whose name a newer one now
   holds reads "lp74 (earlier)" and folds into "N finished · show" (top right) once its turn ends; so do earlier HP agents.
 - **Hiding agents.** "Clear N done" (top right) hides the finished and dead agents drawn on the
@@ -124,7 +124,7 @@ What you see:
   counts what came since you last opened it (red when one needs you); those have a cyan edge. An agent's name selects
   it on the graph. Kept by the server in memory for 24 h; after a restart what the queue and the transcripts date is
   filled back in.
-- **WTS tab** (only for a session with a worker queue). This is the same table as `queue.py wts`; the server imports it read-only. A group with nothing that can run (no rows, only done rows, or only paused ones) reads 🌙 idle, not running, in its heading and in the header chips. Next to each bound row is what
+- **WTS tab** (only for a session with a worker queue). This is the same table as `queue.py wts`; the server imports it read-only. A group with nothing that can run (no rows, only done rows, or only paused ones) reads 🌙 idle, not running, in its heading. The header has no HP/MP/LP or window chips: this tab shows both. Next to each bound row is what
   its agent is actually doing, and amber marks a mismatch. A row in progress reads as its ▶, its start and how long
   so far (`▶ 17:24 · 3h 41m`); paused and asking rows read as their icon too, parked keeps its word, and all say for
   how long; a done row is an outlined violet pill with when it was marked done and how long its agent worked on it
@@ -233,6 +233,12 @@ What you see:
 
   No prompt, so no tokens; Claude Code signs in by itself. ccprobe reads `weekly_scoped` rows as a model's week
   (`week · Fable`) and `weekly_all` as the week, keeping per window the newer figure of the two files (`seen_at` against `fetched_at`).
+- **Pause at** (only with the `pause-at` skill, `/pause-at 98`: every session on this Mac pauses at that weekly figure and
+  goes on after the reset). A ⏸ badge beside the weekly figure, since it is a point on that same limit: `⏸ 98%` while it
+  watches, amber `⏸ 98% near` one point before (nothing new starts), solid amber `⏸ until Thu 07:00` while all is paused,
+  and `not watching` when its watcher has not checked for 5 minutes, so nothing would stop at the number. Hover over it,
+  or click the chip, for how far it is, which session watches and what was stopped; the popover's bar has an amber mark
+  at the number. No badge when it is off. ccprobe only reads the skill's `state.json`.
 - **⚙ settings:** theme (System / Light / Dark), motion (Full / Reduced / Off), timeline span, show finished agents,
   auto-hide done agents, show all relationships, compact nodes, two-line WTS rows, notifications. A first visit starts
   dark, with auto-hide, all relationships and two-line rows on, motion Full (Reduced when the OS asks for less motion),

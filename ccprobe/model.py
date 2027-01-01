@@ -144,9 +144,14 @@ class Collector:
             "server": {"version": VERSION, "started": self.started, "tick_ms": 0, "window_s": self.window_s,
                        "history_s": HISTORY_S, "error": self.last_error, "parser": dict(stats, unknown_types=unknown)},
             "sessions": out, "alerts": alerts, "tokens_today": self.books.today(), "plan": plan_mod.read(),
+            "pause_at": plan_mod.read_pause(now),
         }
         # the change hash leaves out the clock, so an idle system pushes nothing new (audit minor 7)
-        body = json.dumps({"s": out, "a": alerts}, sort_keys=True, default=str)
+        # pause-at and the plan's figures count too: once every session is paused, nothing else changes (its beat, each
+        # minute, does not)
+        pa = {k: v for k, v in (model["pause_at"] or {}).items() if k != "beat"}
+        used = [(w["key"], round(w["used"]), w["resets_at"]) for w in (model["plan"] or {}).get("windows", [])]
+        body = json.dumps({"s": out, "a": alerts, "p": pa, "u": used}, sort_keys=True, default=str)
         digest = hashlib.sha1(re.sub(r'"(now|since)": [0-9.]+', "", body).encode()).hexdigest()
         model["server"]["tick_ms"] = round((time.time() - t0) * 1000)
         with self.lock:
@@ -668,7 +673,8 @@ class Collector:
                                       waiters=[a["id"] for a in agents if a["state"]["key"] == "waiting_window"])
                 # each table's limit is this lead's own (the worker skill keeps one per Claude session since 2026-11-07)
                 own = wts_mod.read_own(w["root"], s.get("sessionId") or "", s["pid"]) if w.get("per_session") else {}
-                wpub["limits"] = wts_mod.apply_limits(w["limit_defaults"], w["groups"], own)
+                shared = bool(w.get("per_session")) and wts_mod.others_hp(w["root"], s.get("sessionId") or "", s["pid"])
+                wpub["limits"] = wts_mod.apply_limits(w["limit_defaults"], w["groups"], own, shared)
                 held = wts_mod.held_rows(wpub["limits"], w["groups"])
                 # a row's notes: the newest change of its <N>.md or of its own documents (the reader shows both)
                 wpub["groups"] = {g: [dict(r, agent=agent_of_row.get(r["n"]), held=r["n"] in held,
